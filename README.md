@@ -242,6 +242,10 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
 
+### Unreleased
+
+- **TikTok plan:** PLAN.md now has phases T0–T5 for posting to TikTok accounts (manual posts, cross-posts and autopost rules) with TikTok's Direct Post API. Nothing is built yet.
+
 ### 2.2.1 (2026-11-16)
 
 - **Per-channel upload limit:** when YouTube refuses an upload with `uploadLimitExceeded` (the channel's own daily cap, not your project's API quota), only that channel waits until midnight Pacific. Before, one channel at its limit paused uploads for **every** channel, so autoposts on the others missed their times while the sidebar quota looked nearly empty. Now a banner says which channel hit its limit, and when its uploads resume; its Queue rows show **Channel limit**; the Channels page shows an **Upload limit** badge; and you get one notification explaining it. **Try now** on the banner (or Retry / Upload now on one of its posts) tests whether the limit has lifted. The limit is saved on the channel (`accounts.upload_limited_until_utc`, migration 0013), so a relaunch keeps it on that channel only. Running out of the project's quota (`quotaExceeded`) still pauses everything, as before. New Health event: `account.upload_limited`.

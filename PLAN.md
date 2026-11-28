@@ -275,3 +275,99 @@ A video editor that beats Eklipse's: trim, text, crop and zoom, join clips, swit
 ### E8
 
 E8 polish, release, and the editor added to the web plan.
+
+---
+
+## TikTok (T0–T5), planned 2026-11-28
+
+Post to TikTok accounts as well as YouTube channels: manual posts, cross-posts, and autopost rules. Based on TikTok's Content Posting API and Login Kit for Desktop docs (developers.tiktok.com, pages dated Nov 2026).
+
+### What TikTok's API gives us (and doesn't)
+
+- **Direct Post:** `POST /v2/post/publish/video/init/` (scope `video.publish`) with `post_info` (`title` = the caption, up to 2200 UTF-16 code units, hashtags inline; `privacy_level`; `disable_comment` / `disable_duet` / `disable_stitch`; `brand_content_toggle`; `brand_organic_toggle`; `is_aigc`; `video_cover_timestamp_ms`) and `source_info` (`FILE_UPLOAD`, `video_size`, `chunk_size`, `total_chunk_count`). Returns `publish_id` + `upload_url`.
+- **Upload:** `PUT upload_url` in order, `Content-Range: bytes first-last/total`. Chunks are 5–64 MB (the last one can be up to 128 MB); a file under 5 MB goes whole; at most 1000 chunks. 206 = more, 201 = done. The `upload_url` is valid for **1 hour**. MP4/MOV/WebM, H.264/H.265, 23–60 fps, 360–4096 px on each side, up to 4 GB.
+- **Status:** `POST /v2/post/publish/status/fetch/` → `PROCESSING_UPLOAD`, `PUBLISH_COMPLETE`, `FAILED` (+ `fail_reason`); `publicaly_available_post_id` (sic) only once a public post passes moderation (usually about a minute, sometimes hours).
+- **Creator info:** `POST /v2/post/publish/creator_info/query/` → nickname, avatar, `privacy_level_options`, `comment_disabled` / `duet_disabled` / `stitch_disabled`, `max_video_post_duration_sec`, or an error saying the creator can't post right now.
+- **No scheduled publish.** There is nothing like YouTube's `publishAt`. ChannelDeck has to send the post at the time itself.
+- **Rate limits per account token:** init 6/min, creator info 20/min, status 30/min. Daily cap is "typically around 15 posts per day" per TikTok account, shared with every other app (`spam_risk_too_many_posts`).
+- **Sign-in:** `https://www.tiktok.com/v2/auth/authorize/`, redirect host `127.0.0.1` with a port, and a wildcard port (`http://127.0.0.1:*/tiktok/callback/`) is allowed. PKCE S256 is required, and **TikTok wants the SHA-256 in hex, not base64url**. Access tokens last 2 h, refresh tokens 180 days, and **every refresh returns a new refresh token** (the old one stops working). Token, refresh and revoke go through `/v2/oauth/token/` and the revoke endpoint; their doc pages refuse automated reads, so T1 starts by reading them in a browser before writing the client.
+
+### Biggest risk: TikTok's audit
+
+Until TikTok audits the app, Direct Post **only posts "Only me" (SELF_ONLY) videos, to private TikTok accounts, for at most 5 users a day** (`unaudited_client_can_only_post_to_private_accounts`). TikTok's app review rules also say apps "must not be for private or personal use" and that apps still in development or testing won't be approved. ChannelDeck has a public repo and website, but it may still be refused.
+
+Cody chose **Direct Post only** (2026-11-28), knowing this. If the audit is refused, the fallback is TikTok's inbox upload (`/v2/post/publish/inbox/video/init/`, scope `video.upload`: the video lands in the TikTok app's inbox and you tap Post). The client in T2 is shaped so that would be a small change (different init endpoint, extra `SEND_TO_USER_INBOX` status), but it isn't built unless Cody asks.
+
+Second risk: **the Mac must be on and awake with ChannelDeck running** at each TikTok post time. A sleeping Mac can't be woken by the app.
+
+### Decisions (please confirm or veto)
+
+1. **Direct Post only**, scopes `user.info.basic` + `video.publish`. No inbox drafts. (Cody, 2026-11-28.)
+2. **The app sends TikTok posts at their time.** A TikTok post's `upload_after_utc` = its `publish_at_utc` (no 24 h lead like YouTube). The upload starts at the time, so it goes live a few minutes later. If the app wasn't running or the Mac was asleep, the post's existing `missed_policy` decides: `ask` → `needs_decision` (Post now / Reschedule / Cancel), `publish_now` → send right away. A notification says when a TikTok time was missed. (Cody, 2026-11-28.) This is a core design change for TikTok only; YouTube keeps native `publishAt`.
+3. **One `accounts` table with a `platform` column** (`youtube` | `tiktok`). `channel_id` holds the YouTube channel id or the TikTok `open_id`. Posts, autopost rules, series, templates, calendar colors and the never-twice index all key on `accounts.id`, so they work for TikTok without new foreign keys. Every YouTube-only path (status sync, analytics, quota, health, YouTube token refresh, channel lists that mean YouTube) filters `platform = 'youtube'`.
+4. **Never-twice stays per account**: a clip can go to each YouTube channel and each TikTok account once.
+5. **TikTok post fields:** `posts.tiktok_json` (privacy level, interaction toggles, commercial disclosure, AI label, cover frame), `posts.tiktok_publish_id` (unique when set) and `posts.tiktok_post_id`. `title` is the caption; `description`, tags, category, made-for-kids, playlist and thumbnail stay empty for TikTok. **When:** a TikTok post is Schedule (`visibility_mode = 'schedule'`) or Post now (`visibility_mode = 'public'`, shown as "Post now"). **Who can see it** is the separate TikTok privacy choice. YouTube's four modes don't change.
+6. **States:** `queued → rendering → uploading → processing → published`. TikTok posts skip `scheduled` (they go live when processed). New post step `tiktok_upload` (init + chunks) after `render`.
+7. **Never send twice:** save `tiktok_publish_id` the moment init succeeds, before the first chunk. A post with a publish id is checked with status fetch first. Past the 1-hour window with the upload unfinished, the post fails with "TikTok's upload window closed" and Retry starts a fresh init (safe: TikTok only posts once every chunk has arrived). `PUBLISH_COMPLETE` → `published`.
+8. **Consent and creator info, as TikTok's sharing guidelines require:** the editor (and the rule editor) loads fresh creator info and shows the account's nickname, a privacy dropdown with **no default** built from `privacy_level_options`, Comment / Duet / Stitch toggles unchecked and greyed out when the creator disabled them, a commercial content toggle (off) with "Your brand" (Promotional content) and "Branded content" (Paid partnership) boxes (at least one needed when it's on; branded content can't be private), the Music Usage Confirmation / Branded Content Policy line with links, a preview, and "it may take a few minutes to show on your profile". Queueing the post is the consent. **Right before sending**, the job loads creator info again: if the chosen privacy is no longer offered, the video is longer than `max_video_post_duration_sec`, or the creator can't post right now, the post goes to `needs_decision` with the reason. The app never changes your privacy choice by itself.
+9. **Autopost rules can target a TikTok account** (Cody, 2026-11-28). The rule stores its TikTok settings (`autopost_rules.tiktok_json`), set once with the same required UI. **TikTok rules start in Review mode** (you approve each post), since TikTok expects consent per post; Auto mode is allowed but the rule editor says so. A rule with more than 10 slots a day for one TikTok account shows a warning about the daily cap.
+10. **Limits:** `spam_risk_too_many_posts` → `waiting_quota` for that account only (`accounts.upload_limited_until_utc` = now + 24 h, the same banner as YouTube's channel limit). `reached_active_user_cap` (the app's daily creator cap) → every TikTok account waits 24 h. Rate limits handled by a per-account limiter in the TikTok client, with back-off on 429.
+11. **Video:** TikTok posts default to a vertical render (the same presets and editor as Shorts). Before queueing, ffprobe facts are checked against TikTok's limits (fps, size, duration).
+12. **Secrets:** TikTok client key in settings, client secret in `secret.tiktokClientSecret` (`safeStorage`, never in IPC, logs or backups). Refresh tokens encrypted in `accounts.enc_refresh_token`, and the newest one is saved before the new access token is used. The redacting logger already covers `access_token`, `refresh_token`, `client_secret` and `code`.
+13. **Dry Run** covers TikTok: no TikTok HTTP calls, fake ids start with `DRYRUN-`.
+14. **Out of scope for now:** TikTok analytics (needs more scopes), photo posts, inbox drafts.
+
+### T0 — TikTok developer app and website
+
+TikTok's review wants an official website with Privacy Policy and Terms of Service links visible without opening a menu, so the website comes first.
+
+- New `docs/terms.html` (Terms of Service), linked from the footer of **every** page (all pages repeat the footer). `index.html` and `privacy.html` URLs don't move.
+- `privacy.html`: what ChannelDeck reads from TikTok (open id, display name, avatar, creator posting settings), what it sends (your videos and captions, only when you queue a post), where tokens live (encrypted on your Mac), how to disconnect. New date.
+- `setup.html`: a TikTok section (create the developer app, the redirect URI, scopes, where to paste the key and secret). `features.html`: TikTok marked as coming. No pricing or strategy.
+- **Cody, in the TikTok developer portal** (after the website PR is merged so the URLs are live): create an app named ChannelDeck (no "TikTok" in the name), website = the GitHub Pages home, privacy + terms URLs; add **Login Kit** (Desktop, redirect `http://127.0.0.1:*/tiktok/callback/`) and **Content Posting API** with Direct Post on; scopes `user.info.basic` + `video.publish`; add your TikTok account as a sandbox target user; copy the client key and secret. Check in the portal whether sign-in works in sandbox before review (the docs don't say).
+
+**Acceptance:** the pages load on GitHub Pages, every footer has Terms, the privacy date is new.
+
+### T1 — Data model and TikTok accounts
+
+- Read TikTok's token, refresh, revoke and error-handling pages in a browser first (they refuse automated reads), then write down the exact request shapes in CLAUDE.md.
+- Migration: `accounts.platform` (default `youtube`), `accounts.refresh_expires_at_utc`; `posts.tiktok_json`, `posts.tiktok_publish_id` (partial unique index), `posts.tiktok_post_id`; `autopost_rules.tiktok_json`; `tiktok_upload` step. Any table rebuild gets a test like `client.test.ts`.
+- `src/main/tiktok/`: `auth.ts` (loopback on a random port, PKCE S256 hex, state check, token exchange, refresh with rotation, revoke), `client.ts` (typed `fetch`, `Authorization: Bearer`, per-account rate limiter, errors by name), `creatorInfo.ts`.
+- Settings: TikTok client key + secret. Channels page: a TikTok section (connect, avatar + nickname, re-auth banner and notification, warning 7 days before the refresh token's 180 days are up, remove with revoke and the same post-history rules as YouTube).
+- YouTube-only code filters `platform = 'youtube'` (about 40 files touch accounts: status sync, analytics, health, quota, YouTube refresh, pickers that mean YouTube).
+- Backups: TikTok accounts by open id, imported as `needs_reauth`; no tokens or secrets.
+- `tests/mocks/tiktok.ts`: fake TikTok for msw.
+
+**Acceptance:** PKCE hex, token rotation (newest saved, old one never reused), re-auth on a failed refresh, platform filters and the migration are tested. Connecting a real TikTok account works by hand.
+
+### T2 — Upload engine
+
+- `domain/tiktokChunks.ts` (pure): chunk plan from the file size.
+- `tiktok/upload.ts`: init → chunks with `Content-Range`; 5xx and network errors retry the chunk with backoff (5 attempts); 403 (window closed) / 404 / 416 fail the step with a clear message.
+- `jobs/upload.ts` branches by platform: `render` → `tiktok_upload`; pre-flight creator info (decision 8); `upload_after_utc = publish_at_utc`; missed policy (decision 2).
+- Status sync polls TikTok status for `processing` TikTok posts (within 30/min per account); `PUBLISH_COMPLETE` → `published`, saves the public post id when it appears.
+- `domain/tiktokErrors.ts` (pure): retryable (`internal`, 5xx, `rate_limit_exceeded`), account limit (`spam_risk_too_many_posts`), app limit (`reached_active_user_cap`), auth (`access_token_invalid` after a failed refresh, `auth_removed`, `scope_not_authorized` → re-auth), fatal with a message written for Cody (media checks, `privacy_level_option_mismatch`, `unaudited_client_can_only_post_to_private_accounts`, `spam_risk_*`, `spam_risk_user_banned_from_posting`).
+- Dry Run.
+
+**Acceptance:** an integration test runs a full TikTok upload against the fake (multi-chunk, a 5xx retried, status → published), plus missed-time, creator-info-changed and never-twice-init tests.
+
+### T3 — Editor, Queue and Calendar
+
+- Post editor: TikTok accounts in the destination picker; the TikTok panel from decision 8; caption counter (2200, UTF-16); templates fill the caption; vertical render by default; TikTok limit checks.
+- Cross-post: **Duplicate to another channel** lists TikTok accounts (title + description become the caption; you still pick privacy and toggles).
+- Queue and Calendar: a platform icon on each post, TikTok statuses, **Open on TikTok** once the public post id is known. Tray count includes TikTok posts.
+- Shared zod schema: privacy required, branded content not private, a box required when disclosure is on.
+
+**Acceptance:** schema and editor tests; by hand, a scheduled TikTok post goes out at its time from the real app.
+
+### T4 — Autoposts to TikTok
+
+- Rule editor: target can be a TikTok account; TikTok settings with the required UI and fresh creator info; Review mode by default; the 10-a-day warning. Shorts render (or Twitch's vertical file) is reused.
+- Planner unchanged otherwise (autoposts are ordinary posts); creator info changes at send time → `needs_decision`.
+
+**Acceptance:** planner tests for a TikTok rule (slots, never-twice per TikTok account, skip list), Review → approve → posted by hand.
+
+### T5 — Audit and release
+
+- Record the demo video TikTok's review asks for (connect, a post with every required UI element, a scheduled send, the status), and write one explanation per scope.
+- Submit the Content Posting API audit. Website features + changelog, README, release when Cody asks.
