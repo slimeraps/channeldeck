@@ -11,7 +11,7 @@ Scheduling uses YouTube's own scheduled publishing: videos upload as private wit
 
 Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to YouTube and Twitch with your own Google Cloud project and Twitch app. Sign-in tokens are encrypted with the macOS Keychain and never leave the machine.
 
-> **Status:** version 2.3.1. Every feature below is built; see the [changelog](#changelog) at the bottom.
+> **Status:** version 2.3.2. Every feature below is built; see the [changelog](#changelog) at the bottom.
 
 ---
 
@@ -244,6 +244,10 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 ## Changelog
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
+
+### 2.3.2 (2026-11-28)
+
+- **Insights reads YouTube's Short/video label:** on Cody's channel YouTube's label decided 0 of 101 videos, so 75 were sorted by length alone. YouTube's labels (`creatorContentType`, traffic sources) are now compared without caring about spelling style (`VIDEO_ON_DEMAND`, `videoOnDemand` and `video_on_demand` all match), and the log lists the exact labels YouTube sent, so a mismatch shows up there.
 
 ### 2.3.1 (2026-11-28)
 
