@@ -35,6 +35,19 @@ export interface AnalyticsDeps {
   createApi?: (auth: OAuth2Client) => AnalyticsApi
 }
 
+/** Turns "YouTube Analytics API is off" into steps for Cody; rethrows anything else. */
+export function explainAnalyticsError(error: unknown): never {
+  if (isApiNotEnabled(error)) {
+    const project = projectNumberFrom(error)
+    throw new UserFacingError(
+      `The YouTube Analytics API is turned off in your Google Cloud project${project ? ` (${project})` : ''}. ` +
+        'In Google Cloud Console go to APIs & Services → Library, open "YouTube Analytics API", click Enable, wait a minute, then try again.',
+      { cause: error }
+    )
+  }
+  throw error
+}
+
 export type AnalyticsService = ReturnType<typeof createAnalyticsService>
 
 export function createAnalyticsService(deps: AnalyticsDeps) {
@@ -42,18 +55,6 @@ export function createAnalyticsService(deps: AnalyticsDeps) {
   const clock = deps.clock ?? systemClock
   const createApi = deps.createApi ?? createAnalyticsApi
   const cache = new Map<string, { at: number; report: AnalyticsReport }>()
-
-  function explain(error: unknown): never {
-    if (isApiNotEnabled(error)) {
-      const project = projectNumberFrom(error)
-      throw new UserFacingError(
-        `The YouTube Analytics API is turned off in your Google Cloud project${project ? ` (${project})` : ''}. ` +
-          'In Google Cloud Console go to APIs & Services → Library, open "YouTube Analytics API", click Enable, wait a minute, then try again.',
-        { cause: error }
-      )
-    }
-    throw error
-  }
 
   async function titlesFor(accountId: number, ids: string[]): Promise<Map<string, string>> {
     const known = new Map<string, string>()
@@ -131,7 +132,7 @@ export function createAnalyticsService(deps: AnalyticsDeps) {
           })
         ])
       })
-      .catch(explain)
+      .catch(explainAnalyticsError)
 
     const { daily, lastDataDate } = toDaily(tableRows(dailyTable), startDate)
     const topRows = tableRows(topTable).filter((r) => typeof r['video'] === 'string')

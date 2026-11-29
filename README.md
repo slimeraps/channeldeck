@@ -81,6 +81,9 @@ Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to Y
 - ✅ Views, watch time, average view duration and subscribers for the last 7, 28 or 90 days, per channel or **All channels** added together
 - ✅ Views per day chart (hover a day for its numbers) and the top 10 videos, marked when ChannelDeck posted them
 - ✅ Uses the YouTube Analytics API, which has its own quota, so it doesn't use your 10,000 daily units
+- ✅ **Insights** tab: your best and worst Shorts or videos (by views per day since publishing) compared trait by trait: what the best have in common, what the worst have in common, and what the best do differently, each marked Strong or Possible. Traits include posting day and time, length, title shape, game, layout, captions, the Twitch clip behind it (its views, how old it was, who clipped it), **hook retention** (still watching at 3 s for Shorts, 30 s for videos, plus halfway and the end), **swiped away vs. stayed** (Shorts), **traffic sources** (Shorts feed, browse, suggested, search, channel page, outside YouTube) and engagement
+- ✅ **Breakdowns** over every compared video: median views per day by posting day, time, length, title length, game and how it was posted
+- ✅ **Copy for Claude**: copies the best and worst videos with instructions, to paste into claude.ai for a deeper read of titles and topics (no API key; nothing is sent by the app)
 
 ### Twitch clip bank
 
@@ -241,6 +244,16 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 ## Changelog
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
+
+### Unreleased
+
+- **Video insights (2026-11-28):** a new **Insights** tab on the Analytics page. Pick a channel, Shorts or Videos, and 90 days / 1 year / All time. ChannelDeck reads your newest 500 uploads (about 1 Data API unit per 25 videos), ranks the public ones that are at least 3 days old by views per day since publishing, and compares the top fifth with the bottom fifth (4–50 videos each; at least 12 videos needed). It lists what the best have in common, what the worst have in common, and what the best do differently, using Fisher's exact test and Mann–Whitney U so a difference is only shown when it's unlikely to be chance (**Strong**, p < 0.05) or worth watching (**Possible**, p < 0.2).
+  - Traits: posting weekday and time of day (your Mac's time zone), length, title length, numbers, emoji, question marks, ALL-CAPS words and hashtags in the title, tags, autopost vs. editor vs. uploaded elsewhere, Twitch game, vertical layout, captions, series, the Twitch clip (its views, days from clip to post, who clipped it), and how viewers behaved (% viewed, likes, comments, shares and new subscribers per 1,000 views).
+  - For the best and worst groups it also reads each video's **retention curve** (one YouTube Analytics call per video): % still watching at 3 s (Shorts) or 30 s (videos), halfway and at the end, and where the biggest drop is; and its **traffic sources** grouped like YouTube Studio (Shorts feed, Home/subscriptions, suggested, search, channel page, outside YouTube). For Shorts, **engaged views ÷ views** shows how many plays weren't swiped away.
+  - YouTube's own Short/video label (`creatorContentType`) decides the format; only if YouTube refuses that report does a video ChannelDeck didn't post count as a Short at 3 minutes or less (the page says so).
+  - **Breakdowns** over every compared video: median views per day by posting day, time, length, title length, game and how it was posted, relative to your typical video, with groups under 3 videos greyed out.
+  - **Copy for Claude** puts both groups (with retention, traffic and clip columns), the breakdowns and the findings on the clipboard as a ready-to-paste prompt for claude.ai that asks for an in-depth analysis. Results are kept in memory for an hour; nothing is saved or sent anywhere. Retention and traffic are best-effort: if YouTube refuses them the report still loads, with a note.
+  - YouTube thumbnails (`i.ytimg.com`) are now allowed in the page's content security policy.
 
 ### 2.2.1 (2026-11-16)
 

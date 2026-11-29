@@ -9,6 +9,7 @@ import {
   type AnalyticsTarget
 } from '@shared/schemas/analytics'
 import type { AccountView } from '@shared/schemas/account'
+import { InsightsView } from '@renderer/components/analytics/InsightsView'
 import { EmptyState } from '@renderer/components/EmptyState'
 import { Alert, AlertDescription } from '@renderer/components/ui/alert'
 import { Button } from '@renderer/components/ui/button'
@@ -306,6 +307,7 @@ export function AnalyticsPage(): React.JSX.Element {
   const list = (accounts.data ?? []).filter((a) => a.tokenStatus === 'ok')
   const [picked, setPicked] = useState<AnalyticsTarget | null>(null)
   const [days, setDays] = useState<AnalyticsRange>(28)
+  const [view, setView] = useState<'overview' | 'insights'>('overview')
   // Default: every channel added up when there's more than one.
   const accountId: AnalyticsTarget | null =
     picked === 'all' || list.some((a) => a.id === picked)
@@ -331,67 +333,94 @@ export function AnalyticsPage(): React.JSX.Element {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-8 py-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <Select
-          value={accountId !== null ? String(accountId) : ''}
-          onValueChange={(v) => setPicked(v === 'all' ? 'all' : Number(v))}
-        >
-          <SelectTrigger size="sm" className="w-56">
-            <SelectValue placeholder="Channel" />
-          </SelectTrigger>
-          <SelectContent>
-            {list.length > 1 ? <SelectItem value="all">All channels</SelectItem> : null}
-            {list.map((a) => (
-              <SelectItem key={a.id} value={String(a.id)}>
-                <span
-                  className="size-2.5 rounded-full"
-                  style={{ backgroundColor: a.color }}
-                  aria-hidden
-                />
-                {a.channelTitle}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="flex rounded-md border p-0.5" role="group" aria-label="Date range">
-          {ANALYTICS_RANGES.map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => setDays(r)}
-              className={cn(
-                'rounded px-2.5 py-1 text-xs',
-                r === days ? 'bg-accent font-medium' : 'text-muted-foreground hover:text-foreground'
-              )}
-              aria-pressed={r === days}
-            >
-              {r} days
-            </button>
-          ))}
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto"
-          disabled={accountId === null || refresh.isPending || report.isFetching}
-          onClick={() => accountId !== null && refresh.mutate({ accountId, days })}
-        >
-          <RefreshCw className={cn(refresh.isPending && 'animate-spin')} aria-hidden />
-          Refresh
-        </Button>
+      <div className="flex gap-1 border-b" role="tablist" aria-label="Analytics view">
+        {(['overview', 'insights'] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => setView(v)}
+            className={cn(
+              '-mb-px border-b-2 px-3 pb-2 text-sm',
+              view === v
+                ? 'border-primary font-medium'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            )}
+          >
+            {v === 'overview' ? 'Overview' : 'Insights'}
+          </button>
+        ))}
       </div>
-
-      {report.isError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{report.error.message}</AlertDescription>
-        </Alert>
-      ) : report.data ? (
-        <Report report={report.data} channels={accounts.data ?? []} />
+      {view === 'insights' ? (
+        <InsightsView channels={list} />
       ) : (
-        <div className="flex items-center justify-center gap-2 py-24 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" aria-hidden />
-          Loading analytics…
-        </div>
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <Select
+              value={accountId !== null ? String(accountId) : ''}
+              onValueChange={(v) => setPicked(v === 'all' ? 'all' : Number(v))}
+            >
+              <SelectTrigger size="sm" className="w-56">
+                <SelectValue placeholder="Channel" />
+              </SelectTrigger>
+              <SelectContent>
+                {list.length > 1 ? <SelectItem value="all">All channels</SelectItem> : null}
+                {list.map((a) => (
+                  <SelectItem key={a.id} value={String(a.id)}>
+                    <span
+                      className="size-2.5 rounded-full"
+                      style={{ backgroundColor: a.color }}
+                      aria-hidden
+                    />
+                    {a.channelTitle}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="flex rounded-md border p-0.5" role="group" aria-label="Date range">
+              {ANALYTICS_RANGES.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setDays(r)}
+                  className={cn(
+                    'rounded px-2.5 py-1 text-xs',
+                    r === days
+                      ? 'bg-accent font-medium'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                  aria-pressed={r === days}
+                >
+                  {r} days
+                </button>
+              ))}
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto"
+              disabled={accountId === null || refresh.isPending || report.isFetching}
+              onClick={() => accountId !== null && refresh.mutate({ accountId, days })}
+            >
+              <RefreshCw className={cn(refresh.isPending && 'animate-spin')} aria-hidden />
+              Refresh
+            </Button>
+          </div>
+
+          {report.isError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{report.error.message}</AlertDescription>
+            </Alert>
+          ) : report.data ? (
+            <Report report={report.data} channels={accounts.data ?? []} />
+          ) : (
+            <div className="flex items-center justify-center gap-2 py-24 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+              Loading analytics…
+            </div>
+          )}
+        </>
       )}
     </div>
   )

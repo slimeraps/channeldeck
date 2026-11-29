@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { DateTime } from 'luxon'
 import type { AnalyticsApi } from './google/analytics'
+import type { VideoDetails, YouTubeApi } from './google/youtube'
 import type { PostEvent } from './domain/postState'
 import { quotaDayFor } from './domain/quota'
 import { emitToRenderer } from './appWindow'
@@ -105,6 +106,102 @@ const TITLES = [
   'when the lag hits at the worst moment',
   'Ranked grind, episode 47'
 ]
+
+/**
+ * Made-up uploads for video insights: 40 videos, the evening ones with short titles doing
+ * best, so the Insights tab has patterns to show.
+ */
+export function demoInsightsYouTube(channelId: string): YouTubeApi {
+  const now = Date.now()
+  const videos: VideoDetails[] = Array.from({ length: 40 }, (_, i) => {
+    const evening = i % 3 === 0
+    const title = TITLES[i % TITLES.length] ?? 'clip'
+    const published = new Date(now - (4 + i * 2) * DAY)
+    published.setHours(evening ? 19 : 10, 0, 0, 0)
+    const boost = (evening ? 3 : 1) * (title.length < 30 ? 2 : 1)
+    return {
+      id: `demo-video-${i}`,
+      title,
+      publishedAt: published.toISOString(),
+      durationSec: 20 + ((i * 7) % 40),
+      tagCount: i % 5,
+      thumbnailUrl: null,
+      views: Math.round((400 + ((i * 37) % 300)) * boost * (4 + i * 2)),
+      likes: 30 * boost + i,
+      comments: 4 * boost,
+      privacyStatus: 'public',
+      wasLive: false
+    }
+  })
+  return {
+    channelsMine: async () => [
+      { channelId, title: 'Demo', handle: null, avatarUrl: null, uploadsPlaylistId: 'UU-demo' }
+    ],
+    playlistVideoIds: async () => videos.map((v) => v.id),
+    videoDetails: async (ids: string[]) => videos.filter((v) => ids.includes(v.id))
+  } as unknown as YouTubeApi // only what the insights service calls
+}
+
+/**
+ * Made-up YouTube Analytics for the insights demo videos: every third one (the evening ones)
+ * has a strong hook and comes from the Shorts feed.
+ */
+export function demoInsightsAnalyticsApi(): AnalyticsApi {
+  const index = (id: string) => Number(id.split('-').at(-1))
+  const strong = (id: string) => index(id) % 3 === 0
+  const ids = (filters?: string) => (filters ?? '').replace('video==', '').split(',')
+  return {
+    async query(q) {
+      const dims = q.dimensions ?? []
+      if (dims[0] === 'elapsedVideoTimeRatio') {
+        const id = ids(q.filters)[0] ?? ''
+        const drop = strong(id) ? 0.12 : 0.45
+        return {
+          columnHeaders: [{ name: 'elapsedVideoTimeRatio' }, { name: 'audienceWatchRatio' }],
+          rows: Array.from({ length: 100 }, (_, i) => {
+            const ratio = (i + 1) / 100
+            return [ratio, 1 - (ratio > 0.05 ? drop : 0) - ratio * 0.3]
+          })
+        }
+      }
+      if (dims.includes('insightTrafficSourceType')) {
+        return {
+          columnHeaders: [
+            { name: 'video' },
+            { name: 'insightTrafficSourceType' },
+            { name: 'views' }
+          ],
+          rows: ids(q.filters).flatMap((id) => [
+            [id, 'SHORTS', strong(id) ? 900 : 250],
+            [id, 'SUBSCRIBER', 60],
+            [id, 'YT_CHANNEL', strong(id) ? 20 : 180],
+            [id, 'YT_SEARCH', 20]
+          ])
+        }
+      }
+      return {
+        columnHeaders: [
+          { name: 'video' },
+          { name: 'creatorContentType' },
+          { name: 'views' },
+          { name: 'averageViewPercentage' },
+          { name: 'shares' },
+          { name: 'subscribersGained' },
+          { name: 'engagedViews' }
+        ],
+        rows: ids(q.filters).map((id) => [
+          id,
+          'SHORTS',
+          1000,
+          strong(id) ? 88 : 54,
+          strong(id) ? 12 : 3,
+          strong(id) ? 9 : 2,
+          strong(id) ? 780 : 420
+        ])
+      }
+    }
+  }
+}
 
 /** Settings and the Google client file a set-up Mac would have (fake values, never used). */
 export function prepareDemoFolder(dir: string, repos: Repos): void {
@@ -620,6 +717,9 @@ export async function captureScreens(
     await go(page)
     await tall(`data-${page.toLowerCase()}`)
   }
+
+  await go('Analytics')
+  if (await click('Insights')) await tall('data-insights')
 
   await go('Queue')
   emitToRenderer('ui:newPost', undefined)
