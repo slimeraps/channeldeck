@@ -11,7 +11,7 @@ Scheduling uses YouTube's own scheduled publishing: videos upload as private wit
 
 Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to YouTube and Twitch with your own Google Cloud project and Twitch app. Sign-in tokens are encrypted with the macOS Keychain and never leave the machine.
 
-> **Status:** version 2.3.0. Every feature below is built; see the [changelog](#changelog) at the bottom.
+> **Status:** version 2.3.1. Every feature below is built; see the [changelog](#changelog) at the bottom.
 
 ---
 
@@ -244,6 +244,11 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 ## Changelog
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
+
+### 2.3.1 (2026-11-28)
+
+- **Copy for Claude works:** the button said "Couldn’t copy" because the app blocks every browser permission, including the clipboard. Copying now goes through the app itself (`app:copyText`, Electron's clipboard), so the strict permission policy stays. The **Copy redirect URL** button in Twitch setup had the same problem (it said "Copied" but copied nothing) and is fixed the same way.
+- **Long videos no longer show up as Shorts:** a video longer than 3 minutes now always counts as a long-form video on the Insights tab, whatever else says otherwise (YouTube Shorts can't be longer than 3 minutes). The log now records how each channel's videos were sorted into Shorts and videos (YouTube's label, our post, or length).
 
 ### 2.3.0 (2026-11-28)
 

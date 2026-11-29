@@ -9,6 +9,7 @@ export const INVOKE_CHANNELS = [
   'app:getInfo',
   'app:ping',
   'app:openLogsFolder',
+  'app:copyText',
   'google:getClientStatus',
   'google:importClientFile',
   'accounts:list',

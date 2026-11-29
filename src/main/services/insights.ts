@@ -52,7 +52,7 @@ export interface InsightsDeps {
   repos: Repos
   withAuth: <T>(accountId: number, fn: (auth: OAuth2Client) => Promise<T>) => Promise<T>
   withApi: <T>(accountId: number, fn: (api: YouTubeApi) => Promise<T>) => Promise<T>
-  logger: { warn(...a: unknown[]): void }
+  logger: { warn(...a: unknown[]): void; info(...a: unknown[]): void }
   clock?: Clock
   /** IANA zone for posting day and time (default: this Mac's). */
   zone?: () => string
@@ -314,11 +314,20 @@ export function createInsightsService(deps: InsightsDeps) {
     return map
   }
 
-  function isShort(v: VideoDetails, s: ViewerStats | undefined, post: OwnPost | undefined) {
-    if (s?.contentType === 'SHORTS') return true
-    if (s?.contentType === 'VIDEO_ON_DEMAND') return false
-    if (post) return post.isShort
-    return v.durationSec > 0 && v.durationSec <= SHORTS_MAX_SECONDS
+  /**
+   * Short or regular video. A Short can't be longer than 3 minutes, so anything longer is a
+   * video whatever else says otherwise; then YouTube's own label; then our post; then length.
+   */
+  function formatOf(
+    v: VideoDetails,
+    s: ViewerStats | undefined,
+    post: OwnPost | undefined
+  ): { isShort: boolean; by: 'length' | 'youtube' | 'post' } {
+    if (v.durationSec > SHORTS_MAX_SECONDS) return { isShort: false, by: 'length' }
+    if (s?.contentType === 'SHORTS') return { isShort: true, by: 'youtube' }
+    if (s?.contentType === 'VIDEO_ON_DEMAND') return { isShort: false, by: 'youtube' }
+    if (post) return { isShort: post.isShort, by: 'post' }
+    return { isShort: v.durationSec > 0, by: 'length' }
   }
 
   return {
@@ -347,6 +356,22 @@ export function createInsightsService(deps: InsightsDeps) {
           const stats = usable.length
             ? await viewerStats(api, usable, endDate, notes)
             : new Map<string, ViewerStats>()
+          const formats = new Map(
+            usable.map((v) => [v.id, formatOf(v, stats.get(v.id), posts.get(v.id))])
+          )
+          // Which signal decided each video's format, so a misfiled video can be traced.
+          const decided = [...formats.entries()]
+          logger.info(
+            `[insights] account ${account.id}: ${decided.filter(([, f]) => f.isShort).length} Shorts, ` +
+              `${decided.filter(([, f]) => !f.isShort).length} videos; decided by YouTube ` +
+              `${decided.filter(([, f]) => f.by === 'youtube').length}, post ` +
+              `${decided.filter(([, f]) => f.by === 'post').length}, length ` +
+              `${decided.filter(([, f]) => f.by === 'length').length}. Shorts by length only: ` +
+              (decided
+                .filter(([, f]) => f.isShort && f.by === 'length')
+                .map(([id]) => id)
+                .join(', ') || 'none')
+          )
 
           const candidates: InsightCandidate[] = usable
             .filter((v) => stats.get(v.id)?.contentType !== 'LIVE_STREAM')
@@ -381,7 +406,7 @@ export function createInsightsService(deps: InsightsDeps) {
                   : null,
                 retention: null,
                 traffic: null,
-                isShort: isShort(v, s, post)
+                isShort: formats.get(v.id)?.isShort ?? false
               }
             })
 

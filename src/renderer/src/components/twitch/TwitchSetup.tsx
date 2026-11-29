@@ -14,6 +14,7 @@ import {
 import { Input } from '@renderer/components/ui/input'
 import { Label } from '@renderer/components/ui/label'
 import { useSetTwitchConfig } from '@renderer/hooks/useTwitch'
+import { invoke } from '@renderer/lib/ipc'
 
 const CONSOLE = 'https://dev.twitch.tv/console/apps/create'
 
@@ -59,9 +60,12 @@ export function TwitchSetup({
                 variant="ghost"
                 aria-label="Copy redirect URL"
                 onClick={() => {
-                  void navigator.clipboard.writeText(config.redirectUri)
-                  setCopied(true)
-                  toast.success('Copied')
+                  invoke('app:copyText', { text: config.redirectUri })
+                    .then(() => {
+                      setCopied(true)
+                      toast.success('Copied')
+                    })
+                    .catch(() => toast.error('Couldn’t copy to the clipboard.'))
                 }}
               >
                 {copied ? <Check aria-hidden /> : <Copy aria-hidden />}

@@ -148,6 +148,11 @@ export const invokeContract = {
     input: noInput,
     output: z.object({ opened: z.boolean() })
   },
+  // The renderer may not use the clipboard itself (every permission is denied), so main copies.
+  'app:copyText': {
+    input: z.object({ text: z.string().min(1).max(2_000_000) }).strict(),
+    output: z.object({ copied: z.literal(true) })
+  },
 
   // Google client file (Settings → Import Google client file)
   'google:getClientStatus': {
