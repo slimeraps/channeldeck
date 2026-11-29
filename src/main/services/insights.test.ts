@@ -39,6 +39,8 @@ const ids = (q: AnalyticsQuery) => (q.filters ?? '').replace('video==', '').spli
 function fakeAnalytics(
   options: {
     contentType?: (id: string) => string
+    /** Spell a traffic source the way the fake YouTube should send it. */
+    trafficSource?: (source: string) => string
     refuse?: (q: AnalyticsQuery) => boolean
   } = {}
 ) {
@@ -58,8 +60,8 @@ function fakeAnalytics(
       return {
         columnHeaders: [{ name: 'video' }, { name: 'insightTrafficSourceType' }, { name: 'views' }],
         rows: ids(q).flatMap((id) => [
-          [id, 'SHORTS', 80],
-          [id, 'YT_SEARCH', 20]
+          [id, options.trafficSource?.('SHORTS') ?? 'SHORTS', 80],
+          [id, options.trafficSource?.('YT_SEARCH') ?? 'YT_SEARCH', 20]
         ])
       }
     }
@@ -150,7 +152,7 @@ describe('insights report', () => {
 
     expect(report.scannedVideos).toBe(24)
     expect(logs).toEqual([
-      `[insights] account ${account.id}: 20 Shorts, 2 videos; decided by YouTube 21, post 0, length 1. Shorts by length only: none`
+      `[insights] account ${account.id}: 20 Shorts, 2 videos; decided by YouTube 21, post 0, length 1. YouTube labels: SHORTS ×21, VIDEO_ON_DEMAND ×1. Shorts by length only: none`
     ])
     // Unlisted, live, and the two regular videos are left out.
     expect(report.comparedVideos).toBe(20)
@@ -194,6 +196,21 @@ describe('insights report', () => {
     const traffic = queries.filter((q) => q.dimensions?.includes('insightTrafficSourceType'))
     expect(traffic).toHaveLength(1)
     expect(ids(traffic[0] as AnalyticsQuery)).toHaveLength(8)
+  })
+
+  it('reads YouTube labels whatever their spelling style', async () => {
+    const account = seedAccount(t.repos)
+    const videos = [
+      ...Array.from({ length: 14 }, (_, i) => details(i)),
+      details(50, { durationSec: 90 })
+    ]
+    const { service } = setup(videos, account.channelId, {
+      contentType: (id) => (id === 'v50' ? 'videoOnDemand' : 'shorts'),
+      trafficSource: (source) => (source === 'SHORTS' ? 'shorts' : 'ytSearch')
+    })
+    const shorts = await service.report({ accountId: account.id, format: 'shorts', window: 'all' })
+    expect(shorts.comparedVideos).toBe(14)
+    expect(shorts.best[0]?.traffic).toMatchObject({ shorts_feed: 80, search: 20 })
   })
 
   it('falls back when YouTube refuses the Shorts split, and notes it', async () => {

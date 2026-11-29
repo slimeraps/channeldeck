@@ -220,6 +220,13 @@ describe('trafficShares', () => {
     expect(shares).toMatchObject({ shorts_feed: 60, browse: 20, search: 15, other: 5 })
     expect(topTraffic(shares)).toBe('the Shorts feed 60%')
     expect(trafficShares([{ source: 'SHORTS', views: 0 }])).toBeNull()
+    // Same sources spelled the other way round.
+    expect(
+      trafficShares([
+        { source: 'shorts', views: 3 },
+        { source: 'ytSearch', views: 1 }
+      ])
+    ).toMatchObject({ shorts_feed: 75, search: 25 })
     expect(topTraffic(null)).toBeNull()
   })
 })

@@ -519,6 +519,14 @@ export function retentionSummary(
   }
 }
 
+/**
+ * YouTube enum values compared without caring about spelling style: the docs write
+ * "VIDEO_ON_DEMAND" and "YT_SEARCH", but responses may say "videoOnDemand" or "ytSearch".
+ */
+export function enumKey(value: string): string {
+  return value.replace(/[^a-z0-9]/gi, '').toUpperCase()
+}
+
 const TRAFFIC_GROUP_OF: Record<string, TrafficGroup> = {
   SHORTS: 'shorts_feed',
   SUBSCRIBER: 'browse',
@@ -533,6 +541,10 @@ const TRAFFIC_GROUP_OF: Record<string, TrafficGroup> = {
   NO_LINK_OTHER: 'external'
 }
 
+const TRAFFIC_GROUP_BY_KEY = new Map(
+  Object.entries(TRAFFIC_GROUP_OF).map(([source, group]) => [enumKey(source), group])
+)
+
 /** Views by insightTrafficSourceType → % per traffic group, or null with no views. */
 export function trafficShares(
   rows: readonly { source: string; views: number }[]
@@ -544,7 +556,7 @@ export function trafficShares(
     number
   >
   for (const r of rows) {
-    const group = TRAFFIC_GROUP_OF[r.source] ?? 'other'
+    const group = TRAFFIC_GROUP_BY_KEY.get(enumKey(r.source)) ?? 'other'
     shares[group] += (Math.max(0, r.views) / total) * 100
   }
   return shares
