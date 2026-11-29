@@ -14,6 +14,7 @@ import {
   groupIds,
   hookSeconds,
   type InsightCandidate,
+  enumKey,
   retentionSummary,
   trafficShares
 } from '../domain/insights'
@@ -67,7 +68,7 @@ interface ViewerStats {
   engagedViews: number | null
   shares: number | null
   subscribersGained: number | null
-  /** YouTube's creatorContentType (SHORTS, VIDEO_ON_DEMAND, LIVE_STREAM, …), if it said. */
+  /** YouTube's creatorContentType as an enumKey (SHORTS, VIDEOONDEMAND, …), if it said. */
   contentType: string | null
 }
 
@@ -134,7 +135,9 @@ export function createInsightsService(deps: InsightsDeps) {
     api: AnalyticsApi,
     videos: readonly VideoDetails[],
     endDate: string,
-    notes: Set<string>
+    notes: Set<string>,
+    /** Raw creatorContentType values YouTube sent, with row counts (for the log). */
+    labels: Map<string, number>
   ): Promise<Map<string, ViewerStats>> {
     const stats = new Map<string, ViewerStats>()
     const base = ['views', 'averageViewPercentage', 'shares', 'subscribersGained']
@@ -173,7 +176,12 @@ export function createInsightsService(deps: InsightsDeps) {
       for (const row of rows ?? []) {
         const id = row['video']
         if (typeof id !== 'string') continue
-        const type = typeof row['creatorContentType'] === 'string' ? row['creatorContentType'] : ''
+        const raw = row['creatorContentType']
+        const type = typeof raw === 'string' ? enumKey(raw) : ''
+        if ('creatorContentType' in row) {
+          const label = String(raw)
+          labels.set(label, (labels.get(label) ?? 0) + 1)
+        }
         const v = num(row, 'views')
         const prev = stats.get(id)
         const prevViews = [...(views.get(id)?.values() ?? [])].reduce((a, b) => a + b, 0)
@@ -197,7 +205,7 @@ export function createInsightsService(deps: InsightsDeps) {
       }
       for (const [id, byType] of views) {
         const top = [...byType.entries()]
-          .filter(([t]) => t !== '' && t !== 'UNSPECIFIED')
+          .filter(([t]) => t !== '' && t !== enumKey('UNSPECIFIED'))
           .sort((a, b) => b[1] - a[1])[0]
         const s = stats.get(id)
         if (s && top) s.contentType = top[0]
@@ -324,8 +332,8 @@ export function createInsightsService(deps: InsightsDeps) {
     post: OwnPost | undefined
   ): { isShort: boolean; by: 'length' | 'youtube' | 'post' } {
     if (v.durationSec > SHORTS_MAX_SECONDS) return { isShort: false, by: 'length' }
-    if (s?.contentType === 'SHORTS') return { isShort: true, by: 'youtube' }
-    if (s?.contentType === 'VIDEO_ON_DEMAND') return { isShort: false, by: 'youtube' }
+    if (s?.contentType === enumKey('SHORTS')) return { isShort: true, by: 'youtube' }
+    if (s?.contentType === enumKey('VIDEO_ON_DEMAND')) return { isShort: false, by: 'youtube' }
     if (post) return { isShort: post.isShort, by: 'post' }
     return { isShort: v.durationSec > 0, by: 'length' }
   }
@@ -353,8 +361,9 @@ export function createInsightsService(deps: InsightsDeps) {
       const report = await deps
         .withAuth(account.id, async (auth) => {
           const api = createApi(auth)
+          const labels = new Map<string, number>()
           const stats = usable.length
-            ? await viewerStats(api, usable, endDate, notes)
+            ? await viewerStats(api, usable, endDate, notes, labels)
             : new Map<string, ViewerStats>()
           const formats = new Map(
             usable.map((v) => [v.id, formatOf(v, stats.get(v.id), posts.get(v.id))])
@@ -366,7 +375,9 @@ export function createInsightsService(deps: InsightsDeps) {
               `${decided.filter(([, f]) => !f.isShort).length} videos; decided by YouTube ` +
               `${decided.filter(([, f]) => f.by === 'youtube').length}, post ` +
               `${decided.filter(([, f]) => f.by === 'post').length}, length ` +
-              `${decided.filter(([, f]) => f.by === 'length').length}. Shorts by length only: ` +
+              `${decided.filter(([, f]) => f.by === 'length').length}. YouTube labels: ` +
+              ([...labels].map(([label, n]) => `${label} ×${n}`).join(', ') || 'none') +
+              '. Shorts by length only: ' +
               (decided
                 .filter(([, f]) => f.isShort && f.by === 'length')
                 .map(([id]) => id)
@@ -374,7 +385,7 @@ export function createInsightsService(deps: InsightsDeps) {
           )
 
           const candidates: InsightCandidate[] = usable
-            .filter((v) => stats.get(v.id)?.contentType !== 'LIVE_STREAM')
+            .filter((v) => stats.get(v.id)?.contentType !== enumKey('LIVE_STREAM'))
             .map((v) => {
               const post = posts.get(v.id)
               const s = stats.get(v.id)
