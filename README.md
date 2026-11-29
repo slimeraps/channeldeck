@@ -11,7 +11,7 @@ Scheduling uses YouTube's own scheduled publishing: videos upload as private wit
 
 Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to YouTube and Twitch with your own Google Cloud project and Twitch app. Sign-in tokens are encrypted with the macOS Keychain and never leave the machine.
 
-> **Status:** version 2.2.1. Every feature below is built; see the [changelog](#changelog) at the bottom.
+> **Status:** version 2.3.0. Every feature below is built; see the [changelog](#changelog) at the bottom.
 
 ---
 
@@ -245,9 +245,9 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
 
-### Unreleased
+### 2.3.0 (2026-11-28)
 
-- **Video insights (2026-11-28):** a new **Insights** tab on the Analytics page. Pick a channel, Shorts or Videos, and 90 days / 1 year / All time. ChannelDeck reads your newest 500 uploads (about 1 Data API unit per 25 videos), ranks the public ones that are at least 3 days old by views per day since publishing, and compares the top fifth with the bottom fifth (4–50 videos each; at least 12 videos needed). It lists what the best have in common, what the worst have in common, and what the best do differently, using Fisher's exact test and Mann–Whitney U so a difference is only shown when it's unlikely to be chance (**Strong**, p < 0.05) or worth watching (**Possible**, p < 0.2).
+- **Video insights:** a new **Insights** tab on the Analytics page. Pick a channel, Shorts or Videos, and 90 days / 1 year / All time. ChannelDeck reads your newest 500 uploads (about 1 Data API unit per 25 videos), ranks the public ones that are at least 3 days old by views per day since publishing, and compares the top fifth with the bottom fifth (4–50 videos each; at least 12 videos needed). It lists what the best have in common, what the worst have in common, and what the best do differently, using Fisher's exact test and Mann–Whitney U so a difference is only shown when it's unlikely to be chance (**Strong**, p < 0.05) or worth watching (**Possible**, p < 0.2).
   - Traits: posting weekday and time of day (your Mac's time zone), length, title length, numbers, emoji, question marks, ALL-CAPS words and hashtags in the title, tags, autopost vs. editor vs. uploaded elsewhere, Twitch game, vertical layout, captions, series, the Twitch clip (its views, days from clip to post, who clipped it), and how viewers behaved (% viewed, likes, comments, shares and new subscribers per 1,000 views).
   - For the best and worst groups it also reads each video's **retention curve** (one YouTube Analytics call per video): % still watching at 3 s (Shorts) or 30 s (videos), halfway and at the end, and where the biggest drop is; and its **traffic sources** grouped like YouTube Studio (Shorts feed, Home/subscriptions, suggested, search, channel page, outside YouTube). For Shorts, **engaged views ÷ views** shows how many plays weren't swiped away.
   - YouTube's own Short/video label (`creatorContentType`) decides the format; only if YouTube refuses that report does a video ChannelDeck didn't post count as a Short at 3 minutes or less (the page says so).
