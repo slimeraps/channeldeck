@@ -142,6 +142,67 @@ export function demoInsightsYouTube(channelId: string): YouTubeApi {
   } as unknown as YouTubeApi // only what the insights service calls
 }
 
+/**
+ * Made-up YouTube Analytics for the insights demo videos: every third one (the evening ones)
+ * has a strong hook and comes from the Shorts feed.
+ */
+export function demoInsightsAnalyticsApi(): AnalyticsApi {
+  const index = (id: string) => Number(id.split('-').at(-1))
+  const strong = (id: string) => index(id) % 3 === 0
+  const ids = (filters?: string) => (filters ?? '').replace('video==', '').split(',')
+  return {
+    async query(q) {
+      const dims = q.dimensions ?? []
+      if (dims[0] === 'elapsedVideoTimeRatio') {
+        const id = ids(q.filters)[0] ?? ''
+        const drop = strong(id) ? 0.12 : 0.45
+        return {
+          columnHeaders: [{ name: 'elapsedVideoTimeRatio' }, { name: 'audienceWatchRatio' }],
+          rows: Array.from({ length: 100 }, (_, i) => {
+            const ratio = (i + 1) / 100
+            return [ratio, 1 - (ratio > 0.05 ? drop : 0) - ratio * 0.3]
+          })
+        }
+      }
+      if (dims.includes('insightTrafficSourceType')) {
+        return {
+          columnHeaders: [
+            { name: 'video' },
+            { name: 'insightTrafficSourceType' },
+            { name: 'views' }
+          ],
+          rows: ids(q.filters).flatMap((id) => [
+            [id, 'SHORTS', strong(id) ? 900 : 250],
+            [id, 'SUBSCRIBER', 60],
+            [id, 'YT_CHANNEL', strong(id) ? 20 : 180],
+            [id, 'YT_SEARCH', 20]
+          ])
+        }
+      }
+      return {
+        columnHeaders: [
+          { name: 'video' },
+          { name: 'creatorContentType' },
+          { name: 'views' },
+          { name: 'averageViewPercentage' },
+          { name: 'shares' },
+          { name: 'subscribersGained' },
+          { name: 'engagedViews' }
+        ],
+        rows: ids(q.filters).map((id) => [
+          id,
+          'SHORTS',
+          1000,
+          strong(id) ? 88 : 54,
+          strong(id) ? 12 : 3,
+          strong(id) ? 9 : 2,
+          strong(id) ? 780 : 420
+        ])
+      }
+    }
+  }
+}
+
 /** Settings and the Google client file a set-up Mac would have (fake values, never used). */
 export function prepareDemoFolder(dir: string, repos: Repos): void {
   writeFileSync(

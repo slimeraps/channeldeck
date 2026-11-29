@@ -3,11 +3,14 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { AccountView } from '@shared/schemas/account'
 import {
+  type InsightBreakdown,
   type InsightFinding,
   type InsightFormat,
   type InsightsReport,
   type InsightVideo,
-  type InsightWindow
+  type InsightWindow,
+  TRAFFIC_LABELS,
+  type TrafficGroup
 } from '@shared/schemas/insights'
 import { Alert, AlertDescription } from '@renderer/components/ui/alert'
 import { Button } from '@renderer/components/ui/button'
@@ -154,6 +157,15 @@ function VideoList({ title, videos }: { title: string; videos: InsightVideo[] })
                   ? ` · ${Math.round(v.averageViewPercentage)}% viewed`
                   : ''}
               </div>
+              {v.retention || v.traffic ? (
+                <div className="text-xs text-muted-foreground">
+                  {v.retention
+                    ? `${Math.round(v.retention.atHook)}% still watching at ${v.retention.hookSec}s`
+                    : ''}
+                  {v.retention && v.traffic ? ' · ' : ''}
+                  {topSource(v.traffic)}
+                </div>
+              ) : null}
             </div>
             <div className="shrink-0 text-right">
               <div className="text-sm tabular-nums">{whole.format(Math.round(v.viewsPerDay))}</div>
@@ -162,6 +174,63 @@ function VideoList({ title, videos }: { title: string; videos: InsightVideo[] })
           </li>
         ))}
       </ul>
+    </section>
+  )
+}
+
+/** "Mostly the Shorts feed (82%)". */
+function topSource(traffic: InsightVideo['traffic']): string {
+  if (!traffic) return ''
+  const [group, share] = Object.entries(traffic).sort((a, b) => b[1] - a[1])[0] ?? []
+  return group && share
+    ? `Mostly from ${TRAFFIC_LABELS[group as TrafficGroup]} (${Math.round(share)}%)`
+    : ''
+}
+
+function Breakdown({ breakdown }: { breakdown: InsightBreakdown }): React.JSX.Element {
+  const max = Math.max(...breakdown.rows.map((r) => r.medianViewsPerDay), 1)
+  return (
+    <section className="rounded-xl border bg-card">
+      <h3 className="border-b px-4 py-2.5 text-sm font-semibold">{breakdown.title}</h3>
+      <table className="w-full text-sm">
+        <tbody>
+          {breakdown.rows.map((r) => {
+            const few = r.count < 3
+            return (
+              <tr
+                key={r.label}
+                className={cn('border-b last:border-0', few && 'text-muted-foreground')}
+                title={few ? 'Only a few videos: could be chance' : undefined}
+              >
+                <td className="w-[40%] px-4 py-1.5">{r.label}</td>
+                <td className="w-20 px-2 py-1.5 text-right whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                  {r.count} {r.count === 1 ? 'video' : 'videos'}
+                </td>
+                <td className="px-4 py-1.5">
+                  <div className="flex items-center gap-2">
+                    <div className="h-2 flex-1 rounded-full bg-muted">
+                      <div
+                        className={cn(
+                          'h-2 rounded-full',
+                          r.relative >= 1.25 && !few
+                            ? 'bg-primary'
+                            : r.relative <= 0.75 && !few
+                              ? 'bg-muted-foreground/60'
+                              : 'bg-primary/40'
+                        )}
+                        style={{ width: `${Math.max(2, (r.medianViewsPerDay / max) * 100)}%` }}
+                      />
+                    </div>
+                    <span className="w-14 text-right text-xs tabular-nums">
+                      {r.relative.toFixed(1)}×
+                    </span>
+                  </div>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </section>
   )
 }
@@ -207,12 +276,38 @@ function Report({ report }: { report: InsightsReport }): React.JSX.Element {
         <VideoList title={`Best ${n}`} videos={report.best} />
         <VideoList title={`Worst ${n}`} videos={report.worst} />
       </div>
+      {report.breakdowns.length > 0 ? (
+        <div className="space-y-3">
+          <div>
+            <h2 className="text-sm font-semibold">Across all {report.comparedVideos}</h2>
+            <p className="text-xs text-muted-foreground">
+              Median views per day for each group of videos, compared with your typical{' '}
+              {report.format === 'shorts' ? 'Short' : 'video'} (
+              {whole.format(Math.round(report.medianViewsPerDay))} views/day = 1.0×). Greyed rows
+              have fewer than 3 videos.
+            </p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2">
+            {report.breakdowns.map((b) => (
+              <Breakdown key={b.key} breakdown={b} />
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {report.notes.length > 0 ? (
+        <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+          {report.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         Looked at your newest {report.scannedVideos} uploads. Private, unlisted and live videos and
-        anything under 3 days old are left out. A video ChannelDeck didn’t post counts as a Short
-        when it’s 3 minutes or less. “Strong” means unlikely to be chance; “Possible” could still be
+        anything under 3 days old are left out. Retention and traffic sources are read for the best
+        and worst groups only. “Strong” means unlikely to be chance; “Possible” could still be
         chance. Updated {formatRelative(report.fetchedAt)}; uses about{' '}
-        {Math.ceil(report.scannedVideos / 25) + 1} of your daily YouTube units.
+        {Math.ceil(report.scannedVideos / 25) + 1} of your daily YouTube units (YouTube Analytics
+        has its own quota).
       </p>
     </div>
   )
@@ -295,7 +390,7 @@ export function InsightsView({ channels }: { channels: AccountView[] }): React.J
       ) : (
         <div className="flex items-center justify-center gap-2 py-24 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" aria-hidden />
-          Reading your videos…
+          Reading your videos and their retention…
         </div>
       )}
     </div>

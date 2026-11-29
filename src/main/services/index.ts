@@ -6,7 +6,12 @@ import { emitToRenderer } from '../appWindow'
 import { databasePath, getRepos, schemaVersion } from '../db'
 import { createClientConfigStore } from '../google/clientConfig'
 import type { YouTubeApi } from '../google/youtube'
-import { demoAnalyticsApi, demoInsightsYouTube, demoVideoTitles } from '../screenshots'
+import {
+  demoAnalyticsApi,
+  demoInsightsAnalyticsApi,
+  demoInsightsYouTube,
+  demoVideoTitles
+} from '../screenshots'
 import { logger } from '../logger'
 import { createMediaAccess, type MediaAccess } from '../media/access'
 import { probeImage, probeVideo } from '../media/ffprobe'
@@ -185,7 +190,7 @@ export function initServices(): void {
         repos,
         withAuth: (_id, fn) => fn({} as OAuth2Client),
         withApi: (id, fn) => fn(demoInsightsYouTube(repos.accounts.require(id).channelId)),
-        createApi: demoAnalyticsApi,
+        createApi: demoInsightsAnalyticsApi,
         logger
       })
     : createInsightsService({
