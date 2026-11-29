@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { DateTime } from 'luxon'
 import type { AnalyticsApi } from './google/analytics'
+import type { VideoDetails, YouTubeApi } from './google/youtube'
 import type { PostEvent } from './domain/postState'
 import { quotaDayFor } from './domain/quota'
 import { emitToRenderer } from './appWindow'
@@ -105,6 +106,41 @@ const TITLES = [
   'when the lag hits at the worst moment',
   'Ranked grind, episode 47'
 ]
+
+/**
+ * Made-up uploads for video insights: 40 videos, the evening ones with short titles doing
+ * best, so the Insights tab has patterns to show.
+ */
+export function demoInsightsYouTube(channelId: string): YouTubeApi {
+  const now = Date.now()
+  const videos: VideoDetails[] = Array.from({ length: 40 }, (_, i) => {
+    const evening = i % 3 === 0
+    const title = TITLES[i % TITLES.length] ?? 'clip'
+    const published = new Date(now - (4 + i * 2) * DAY)
+    published.setHours(evening ? 19 : 10, 0, 0, 0)
+    const boost = (evening ? 3 : 1) * (title.length < 30 ? 2 : 1)
+    return {
+      id: `demo-video-${i}`,
+      title,
+      publishedAt: published.toISOString(),
+      durationSec: 20 + ((i * 7) % 40),
+      tagCount: i % 5,
+      thumbnailUrl: null,
+      views: Math.round((400 + ((i * 37) % 300)) * boost * (4 + i * 2)),
+      likes: 30 * boost + i,
+      comments: 4 * boost,
+      privacyStatus: 'public',
+      wasLive: false
+    }
+  })
+  return {
+    channelsMine: async () => [
+      { channelId, title: 'Demo', handle: null, avatarUrl: null, uploadsPlaylistId: 'UU-demo' }
+    ],
+    playlistVideoIds: async () => videos.map((v) => v.id),
+    videoDetails: async (ids: string[]) => videos.filter((v) => ids.includes(v.id))
+  } as unknown as YouTubeApi // only what the insights service calls
+}
 
 /** Settings and the Google client file a set-up Mac would have (fake values, never used). */
 export function prepareDemoFolder(dir: string, repos: Repos): void {
@@ -620,6 +656,9 @@ export async function captureScreens(
     await go(page)
     await tall(`data-${page.toLowerCase()}`)
   }
+
+  await go('Analytics')
+  if (await click('Insights')) await tall('data-insights')
 
   await go('Queue')
   emitToRenderer('ui:newPost', undefined)

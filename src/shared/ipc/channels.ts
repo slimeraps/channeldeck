@@ -110,7 +110,8 @@ export const INVOKE_CHANNELS = [
   'backup:export',
   'backup:import',
   'posts:renderVertical',
-  'analytics:report'
+  'analytics:report',
+  'insights:report'
 ] as const
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number]
 

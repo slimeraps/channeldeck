@@ -50,6 +50,7 @@ import {
 } from '../schemas/templates'
 import { importReportSchema } from '../schemas/backup'
 import { analyticsInputSchema, analyticsReportSchema } from '../schemas/analytics'
+import { insightsInputSchema, insightsReportSchema } from '../schemas/insights'
 import { captionWordSchema, editSpecSchema } from '../schemas/edit'
 import {
   editorAssetSchema,
@@ -530,7 +531,9 @@ export const invokeContract = {
     output: z.object({ url: z.string(), path: z.string() })
   },
   // YouTube Analytics (its own quota, not the Data API's 10,000 units)
-  'analytics:report': { input: analyticsInputSchema, output: analyticsReportSchema }
+  'analytics:report': { input: analyticsInputSchema, output: analyticsReportSchema },
+  // Video insights: best vs worst videos of one channel (Data API ~1 unit per 50 videos)
+  'insights:report': { input: insightsInputSchema, output: insightsReportSchema }
 } as const satisfies Record<InvokeChannel, { input: z.ZodType; output: z.ZodType }>
 
 export const eventContract = {

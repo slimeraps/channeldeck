@@ -6,7 +6,7 @@ import { emitToRenderer } from '../appWindow'
 import { databasePath, getRepos, schemaVersion } from '../db'
 import { createClientConfigStore } from '../google/clientConfig'
 import type { YouTubeApi } from '../google/youtube'
-import { demoAnalyticsApi, demoVideoTitles } from '../screenshots'
+import { demoAnalyticsApi, demoInsightsYouTube, demoVideoTitles } from '../screenshots'
 import { logger } from '../logger'
 import { createMediaAccess, type MediaAccess } from '../media/access'
 import { probeImage, probeVideo } from '../media/ffprobe'
@@ -27,6 +27,7 @@ import { type AnalyticsService, createAnalyticsService } from './analytics'
 import { createAutopostService, type AutopostService } from './autopost'
 import { createClipsService, type ClipsService } from './clips'
 import { createEditorService, type EditorService } from './editor'
+import { createInsightsService, type InsightsService } from './insights'
 import { createLayoutsService, type LayoutsService } from './layouts'
 import { type BackupService, createBackupService } from './backup'
 import { createHealthService, type HealthService } from './health'
@@ -51,6 +52,7 @@ let status: StatusService | null = null
 let health: HealthService | null = null
 let backup: BackupService | null = null
 let analytics: AnalyticsService | null = null
+let insights: InsightsService | null = null
 let editor: EditorService | null = null
 
 /** Lets the Twitch view show "syncing…" without importing the job runner. */
@@ -178,6 +180,20 @@ export function initServices(): void {
         withApi: (accountId, fn) => getYouTubeAccounts().withApi(accountId, fn),
         logger
       })
+  insights = demo
+    ? createInsightsService({
+        repos,
+        withAuth: (_id, fn) => fn({} as OAuth2Client),
+        withApi: (id, fn) => fn(demoInsightsYouTube(repos.accounts.require(id).channelId)),
+        createApi: demoAnalyticsApi,
+        logger
+      })
+    : createInsightsService({
+        repos,
+        withAuth: (accountId, fn) => getYouTubeAccounts().withAuth(accountId, fn),
+        withApi: (accountId, fn) => getYouTubeAccounts().withApi(accountId, fn),
+        logger
+      })
 
   templates = createTemplatesService({
     repos,
@@ -258,6 +274,11 @@ export function getEditor(): EditorService {
 export function getAnalytics(): AnalyticsService {
   if (!analytics) throw new Error('Services not initialized')
   return analytics
+}
+
+export function getInsights(): InsightsService {
+  if (!insights) throw new Error('Services not initialized')
+  return insights
 }
 
 export function getBackup(): BackupService {

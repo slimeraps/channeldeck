@@ -270,7 +270,9 @@ export function createYouTubeAccountsService(deps: YouTubeAccountsDeps) {
             playlistsMine: async () => (await realApi()).playlistsMine(),
             videosStatus: async (ids) => (await realApi()).videosStatus(ids),
             videoTitles: async (ids) => (await realApi()).videoTitles(ids),
-            videoStatusPart: async (id) => (await realApi()).videoStatusPart(id)
+            videoStatusPart: async (id) => (await realApi()).videoStatusPart(id),
+            playlistVideoIds: async (id, max) => (await realApi()).playlistVideoIds(id, max),
+            videoDetails: async (ids) => (await realApi()).videoDetails(ids)
           },
           recordCall: (method) => recordCall(method, account.id, true),
           log: (message, payload) => {

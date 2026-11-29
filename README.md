@@ -81,6 +81,8 @@ Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to Y
 - ✅ Views, watch time, average view duration and subscribers for the last 7, 28 or 90 days, per channel or **All channels** added together
 - ✅ Views per day chart (hover a day for its numbers) and the top 10 videos, marked when ChannelDeck posted them
 - ✅ Uses the YouTube Analytics API, which has its own quota, so it doesn't use your 10,000 daily units
+- ✅ **Insights** tab: your best and worst Shorts or videos (by views per day since publishing) compared trait by trait: what the best have in common, what the worst have in common, and what the best do differently (posting day and time, length, title shape, game, layout, captions, % viewed, likes, shares), each marked Strong or Possible
+- ✅ **Copy for Claude**: copies the best and worst videos with instructions, to paste into claude.ai for a deeper read of titles and topics (no API key; nothing is sent by the app)
 
 ### Twitch clip bank
 
@@ -241,6 +243,10 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 ## Changelog
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
+
+### Unreleased
+
+- **Video insights (2026-11-28):** a new **Insights** tab on the Analytics page. Pick a channel, Shorts or Videos, and 90 days / 1 year / All time. ChannelDeck reads your newest 500 uploads (about 1 Data API unit per 25 videos), ranks the public ones that are at least 3 days old by views per day since publishing, and compares the top fifth with the bottom fifth (4–50 videos each; at least 12 videos needed). It lists what the best have in common, what the worst have in common, and what the best do differently, using Fisher's exact test and Mann–Whitney U so a difference is only shown when it's unlikely to be chance (**Strong**, p < 0.05) or worth watching (**Possible**, p < 0.2). Traits: posting weekday and time of day (your Mac's time zone), length, title length, numbers, emoji, question marks, ALL-CAPS words and hashtags in the title, tags, autopost vs. editor vs. uploaded elsewhere, Twitch game, vertical layout, captions, series, and how viewers behaved (% viewed, likes, comments, shares and new subscribers per 1,000 views, from YouTube Analytics). A video ChannelDeck didn't post counts as a Short when it's 3 minutes or less. **Copy for Claude** puts both groups and the findings on the clipboard as a ready-to-paste prompt for claude.ai. Results are kept in memory for an hour; nothing is saved or sent anywhere. YouTube thumbnails (`i.ytimg.com`) are now allowed in the page's content security policy.
 
 ### 2.2.1 (2026-11-16)
 

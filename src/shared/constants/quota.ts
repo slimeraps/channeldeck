@@ -19,6 +19,7 @@ export const YOUTUBE_METHODS = [
   'videos.delete',
   'thumbnails.set',
   'playlistItems.insert',
+  'playlistItems.list',
   'playlists.list',
   'channels.list',
   'videoCategories.list'
@@ -32,6 +33,7 @@ export const QUOTA_COSTS: Record<YouTubeMethod, { bucket: QuotaBucket; cost: num
   'videos.delete': { bucket: 'units', cost: 50 },
   'thumbnails.set': { bucket: 'units', cost: 50 },
   'playlistItems.insert': { bucket: 'units', cost: 50 },
+  'playlistItems.list': { bucket: 'units', cost: 1 },
   'playlists.list': { bucket: 'units', cost: 1 },
   'channels.list': { bucket: 'units', cost: 1 },
   'videoCategories.list': { bucket: 'units', cost: 1 }

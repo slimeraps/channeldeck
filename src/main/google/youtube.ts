@@ -47,6 +47,35 @@ export interface UploadVideoArgs {
 
 export type { UploadedVideo }
 
+/** What insights need from one video (videos.list snippet, contentDetails, statistics, status). */
+export interface VideoDetails {
+  id: string
+  title: string
+  publishedAt: string
+  durationSec: number
+  tagCount: number
+  thumbnailUrl: string | null
+  views: number
+  likes: number
+  comments: number
+  privacyStatus: string | null
+  /** A livestream or premiere (has liveStreamingDetails). */
+  wasLive: boolean
+}
+
+/** ISO 8601 duration ("PT1M5S", "P1DT2H") → seconds. 0 when it can't be read. */
+export function isoDurationSeconds(iso: string | null | undefined): number {
+  const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(iso ?? '')
+  if (!m) return 0
+  const [, d, h, min, sec] = m
+  return Number(d ?? 0) * 86400 + Number(h ?? 0) * 3600 + Number(min ?? 0) * 60 + Number(sec ?? 0)
+}
+
+function count(value: string | null | undefined): number {
+  const n = Number(value ?? 0)
+  return Number.isFinite(n) ? n : 0
+}
+
 export interface YouTubeApi {
   /** True for the Dry Run stand-in (nothing reaches YouTube). */
   readonly dryRun: boolean
@@ -66,6 +95,10 @@ export interface YouTubeApi {
   updateVideoStatus(videoId: string, status: Record<string, unknown>): Promise<void>
   /** videos.delete (50 units). */
   deleteVideo(videoId: string): Promise<void>
+  /** playlistItems.list (1 unit per 50): the playlist's video ids in its order, up to `max`. */
+  playlistVideoIds(playlistId: string, max: number): Promise<string[]>
+  /** videos.list for up to 50 ids (1 unit). Missing ids are left out. */
+  videoDetails(ids: string[]): Promise<VideoDetails[]>
 }
 
 export interface YouTubeApiDeps {
@@ -221,6 +254,56 @@ export function createYouTubeApi({ auth, recordCall }: YouTubeApiDeps): YouTubeA
     async deleteVideo(videoId) {
       recordCall('videos.delete')
       await yt.videos.delete({ id: videoId })
+    },
+
+    async playlistVideoIds(playlistId, max) {
+      const ids: string[] = []
+      let pageToken: string | undefined
+      do {
+        recordCall('playlistItems.list')
+        const res = await yt.playlistItems.list({
+          part: ['contentDetails'],
+          playlistId,
+          maxResults: 50,
+          pageToken
+        })
+        for (const item of res.data.items ?? []) {
+          const id = item.contentDetails?.videoId
+          if (id && ids.length < max) ids.push(id)
+        }
+        pageToken = res.data.nextPageToken ?? undefined
+      } while (pageToken && ids.length < max)
+      return ids
+    },
+
+    async videoDetails(ids) {
+      if (ids.length === 0) return []
+      if (ids.length > 50) throw new Error('videos.list takes at most 50 ids')
+      recordCall('videos.list')
+      const res = await yt.videos.list({
+        part: ['snippet', 'contentDetails', 'statistics', 'status', 'liveStreamingDetails'],
+        id: ids,
+        maxResults: 50
+      })
+      const out: VideoDetails[] = []
+      for (const v of res.data.items ?? []) {
+        if (!v.id || !v.snippet?.publishedAt) continue
+        const thumbs = v.snippet.thumbnails
+        out.push({
+          id: v.id,
+          title: v.snippet.title ?? '',
+          publishedAt: v.snippet.publishedAt,
+          durationSec: isoDurationSeconds(v.contentDetails?.duration),
+          tagCount: v.snippet.tags?.length ?? 0,
+          thumbnailUrl: thumbs?.medium?.url ?? thumbs?.default?.url ?? null,
+          views: count(v.statistics?.viewCount),
+          likes: count(v.statistics?.likeCount),
+          comments: count(v.statistics?.commentCount),
+          privacyStatus: v.status?.privacyStatus ?? null,
+          wasLive: Boolean(v.liveStreamingDetails)
+        })
+      }
+      return out
     }
   }
 }
@@ -240,6 +323,8 @@ export function createDryRunYouTubeApi(deps: {
     | 'videosStatus'
     | 'videoTitles'
     | 'videoStatusPart'
+    | 'playlistVideoIds'
+    | 'videoDetails'
   >
   recordCall: (method: YouTubeMethod) => void
   log: (message: string, payload: Record<string, unknown>) => void
@@ -290,6 +375,8 @@ export function createDryRunYouTubeApi(deps: {
 
     videosStatus: (ids) => deps.reads.videosStatus(ids),
     videoTitles: (ids) => deps.reads.videoTitles(ids),
+    playlistVideoIds: (id, max) => deps.reads.playlistVideoIds(id, max),
+    videoDetails: (ids) => deps.reads.videoDetails(ids),
 
     // Dry Run videos don't exist on YouTube; pretend their status is what we asked for.
     async videoStatusPart(videoId) {
