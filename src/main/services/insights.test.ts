@@ -95,6 +95,7 @@ function setup(
   options: Parameters<typeof fakeAnalytics>[0] & { uploads?: string | null } = {}
 ) {
   const analytics = fakeAnalytics(options)
+  const logs: string[] = []
   const api = {
     channelsMine: vi.fn(async () => [
       {
@@ -112,12 +113,12 @@ function setup(
     repos: t.repos,
     clock: t.clock,
     zone: () => 'America/Los_Angeles',
-    logger: { warn: () => {} },
+    logger: { warn: () => {}, info: (...a: unknown[]) => logs.push(a.join(' ')) },
     withAuth: (_id, fn) => fn({} as OAuth2Client),
     withApi: (_id, fn) => fn(api as unknown as YouTubeApi),
     createApi: () => ({ query: analytics.query })
   })
-  return { service, api, queries: analytics.queries }
+  return { service, api, queries: analytics.queries, logs }
 }
 
 describe('insights report', () => {
@@ -136,17 +137,21 @@ describe('insights report', () => {
       ...Array.from({ length: 20 }, (_, i) => details(i)),
       details(90, { privacyStatus: 'unlisted' }),
       details(91, { wasLive: true }),
+      // 10 minutes: never a Short, even if YouTube's label says so.
       details(92, { durationSec: 600 }),
       // Short enough to look like a Short, but YouTube says it's a regular video.
       details(93, { durationSec: 50 })
     ]
-    const { service, queries } = setup(videos, account.channelId, {
-      contentType: (id) => (id === 'v92' || id === 'v93' ? 'VIDEO_ON_DEMAND' : 'SHORTS')
+    const { service, queries, logs } = setup(videos, account.channelId, {
+      contentType: (id) => (id === 'v93' ? 'VIDEO_ON_DEMAND' : 'SHORTS')
     })
 
     const report = await service.report({ accountId: account.id, format: 'shorts', window: '90' })
 
     expect(report.scannedVideos).toBe(24)
+    expect(logs).toEqual([
+      `[insights] account ${account.id}: 20 Shorts, 2 videos; decided by YouTube 21, post 0, length 1. Shorts by length only: none`
+    ])
     // Unlisted, live, and the two regular videos are left out.
     expect(report.comparedVideos).toBe(20)
     expect(report.groupSize).toBe(4)

@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, dialog, shell } from 'electron'
+import { app, clipboard, dialog, shell } from 'electron'
 import { getMainWindow } from '../appWindow'
 import { UserFacingError } from '../errors'
 import { APP_NAME } from '@shared/constants/app'
@@ -75,6 +75,11 @@ export function registerAppHandlers(): void {
     reply: `pong: ${message}`,
     receivedAt: new Date().toISOString()
   }))
+
+  handle('app:copyText', ({ text }) => {
+    clipboard.writeText(text)
+    return { copied: true as const }
+  })
 
   handle('app:openLogsFolder', async () => {
     // shell.openPath resolves to an error string, or '' on success.

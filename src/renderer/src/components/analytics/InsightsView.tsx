@@ -22,6 +22,7 @@ import {
   SelectValue
 } from '@renderer/components/ui/select'
 import { useInsights, useRefreshInsights } from '@renderer/hooks/useInsights'
+import { invoke } from '@renderer/lib/ipc'
 import { formatRelative } from '@renderer/lib/time'
 import { cn } from '@renderer/lib/utils'
 
@@ -324,7 +325,7 @@ export function InsightsView({ channels }: { channels: AccountView[] }): React.J
 
   async function copyPrompt() {
     try {
-      await navigator.clipboard.writeText(prompt)
+      await invoke('app:copyText', { text: prompt })
       toast.success('Copied. Paste it into a new chat at claude.ai.')
     } catch {
       toast.error('Couldn’t copy to the clipboard.')
