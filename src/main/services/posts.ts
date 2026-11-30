@@ -18,6 +18,7 @@ import {
 } from '@shared/schemas/edit'
 import { CANVAS_SIZES } from '@shared/geometry'
 import { accountDefaultsSchema } from '@shared/schemas/account'
+import type { EarlyViews } from '@shared/schemas/earlyViews'
 import {
   hasErrors,
   type MediaInfo,
@@ -39,6 +40,7 @@ import {
 import { type Clock, systemClock } from '../db/repos/common'
 import type { Repos } from '../db/repos'
 import type { PostRow, PostFields } from '../db/repos/posts'
+import { earlyVerdict } from '../domain/earlyViews'
 import { editFileName } from '../domain/edit'
 import { renderFileName } from '../domain/render'
 import { buildStatusUpdate, type StatusChange } from '../domain/statusSync'
@@ -130,7 +132,8 @@ export function createPostsService(deps: PostsServiceDeps) {
 
   function toListItem(
     post: PostRow,
-    accounts: Map<number, { title: string; color: string }>
+    accounts: Map<number, { title: string; color: string }>,
+    early: Map<string, EarlyViews> = new Map()
   ): PostListItem {
     const account = accounts.get(post.accountId)
     // An autopost waiting for its vertical render has no file yet: check its source instead.
@@ -162,9 +165,27 @@ export function createPostsService(deps: PostsServiceDeps) {
       ruleId: post.ruleId,
       ruleName: post.ruleId ? (repos.autopostRules.get(post.ruleId)?.name ?? null) : null,
       needsRender: Boolean(post.renderJson) && !rendered,
+      earlyViews: post.youtubeVideoId ? (early.get(post.youtubeVideoId) ?? null) : null,
       createdAt: post.createdAt,
       updatedAt: post.updatedAt
     }
+  }
+
+  /** Each uploaded post's latest early-views milestone, against earlier uploads at that point. */
+  function earlyViewsFor(rows: readonly PostRow[]): Map<string, EarlyViews> {
+    const ids = rows.flatMap((p) => (p.youtubeVideoId ? [p.youtubeVideoId] : []))
+    const out = new Map<string, EarlyViews>()
+    if (ids.length === 0) return out
+    for (const [id, snap] of repos.videoSnapshots.latest(ids)) {
+      const peers = repos.videoSnapshots.peerViews({
+        accountId: snap.accountId,
+        isShort: snap.isShort,
+        milestoneHours: snap.milestoneHours,
+        before: snap.publishedAtUtc
+      })
+      out.set(id, earlyVerdict(snap.publishedAtUtc, snap.milestoneHours, snap.views, peers))
+    }
+    return out
   }
 
   /** An autopost you unscheduled or deleted: its rule won't pick that clip again. */
@@ -436,7 +457,9 @@ export function createPostsService(deps: PostsServiceDeps) {
       filter: { accountId?: number; statuses?: PostStatus[]; source?: PostRow['source'] } = {}
     ): PostListItem[] {
       const accounts = accountLookup()
-      return repos.posts.list(filter).map((p) => toListItem(p, accounts))
+      const rows = repos.posts.list(filter)
+      const early = earlyViewsFor(rows)
+      return rows.map((p) => toListItem(p, accounts, early))
     },
 
     async get(id: string): Promise<PostDetail> {

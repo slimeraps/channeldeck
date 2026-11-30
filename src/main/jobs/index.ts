@@ -20,6 +20,7 @@ import { editTemplateValues } from '../services/editValues'
 import { createClipDownloadJob } from './clipDownload'
 import { createClipSyncJob } from './clipSync'
 import { createCleanupJob } from './cleanup'
+import { createEarlyViewsJob } from './earlyViews'
 import { createPlannerJob } from './planner'
 import { createJobRunner, type JobRunner } from './runner'
 import { createStatusSyncJob, type StatusSyncJob, type SyncSummary } from './statusSync'
@@ -95,6 +96,15 @@ export function startJobs(): void {
     logger
   })
   runner.register(statusSync)
+  // Each new upload's views at 1 h, 3 h, … 7 days (the Queue's "Taking off" / "Slow start").
+  runner.register(
+    createEarlyViewsJob({
+      repos,
+      withApi: (accountId, fn) => accounts.withApi(accountId, fn),
+      emitChanged: () => emitToRenderer('posts:changed', undefined),
+      logger
+    })
+  )
 
   // Twitch clip bank: backfill + daily sync, then downloads.
   const twitch = getTwitchAccounts()

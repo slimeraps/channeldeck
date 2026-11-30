@@ -79,6 +79,8 @@ import {
   useBulkPostAction,
   type BulkPostAction
 } from '@renderer/hooks/usePosts'
+import { EarlyViewsBadge } from '@renderer/components/queue/EarlyViewsBadge'
+import { FirstDays } from '@renderer/components/queue/FirstDays'
 import { PublishTimeDialog } from '@renderer/components/queue/PublishTimeDialog'
 import { SwapClipDialog } from '@renderer/components/queue/SwapClipDialog'
 import { useProgressStore } from '@renderer/stores/progress'
@@ -432,6 +434,8 @@ export function QueuePage(): React.JSX.Element {
         </Button>
       </div>
 
+      <FirstDays posts={allPosts.data ?? []} nowIso={nowIso} />
+
       {waiting.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm">
           <CheckCheck className="size-4 text-amber-300" aria-hidden />
@@ -625,6 +629,9 @@ export function QueuePage(): React.JSX.Element {
                         >
                           Dry Run
                         </Badge>
+                      ) : null}
+                      {post.earlyViews ? (
+                        <EarlyViewsBadge early={post.earlyViews} isShort={post.isShort} />
                       ) : null}
                     </div>
                   </td>

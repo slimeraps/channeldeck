@@ -234,6 +234,43 @@ describe('reading posts back', () => {
     await service.save({ input: input({ title: 'draft one' }), mode: 'draft' })
     expect(service.list({ statuses: ['draft'] }).map((p) => p.title)).toEqual(['draft one'])
   })
+
+  it('shows how an uploaded post is doing against earlier uploads', () => {
+    const post = t.repos.posts.create({
+      accountId,
+      status: 'queued',
+      title: 'Up',
+      visibilityMode: 'public',
+      isShort: true,
+      youtubeVideoId: 'up'
+    })
+    const snap = (id: string, day: number, milestoneHours: number, views: number) =>
+      t.repos.videoSnapshots.record({
+        accountId,
+        youtubeVideoId: id,
+        publishedAtUtc: new Date(Date.UTC(2026, 10, day)).toISOString(),
+        isShort: true,
+        milestoneHours,
+        takenAtUtc: new Date(Date.UTC(2026, 10, day, milestoneHours)).toISOString(),
+        ageHours: milestoneHours,
+        views,
+        likes: 0,
+        comments: 0
+      })
+    for (let i = 1; i <= 6; i++) snap(`old${i}`, i, 3, 100)
+    snap('up', 10, 1, 30)
+    snap('up', 10, 3, 260)
+    const item = service.list().find((p) => p.id === post.id)
+    expect(item?.earlyViews).toEqual({
+      publishedAtUtc: '2026-11-10T00:00:00.000Z',
+      milestoneHours: 3,
+      views: 260,
+      typicalViews: 100,
+      peers: 6,
+      ratio: 2.6,
+      verdict: 'taking_off'
+    })
+  })
 })
 
 describe('row actions', () => {

@@ -51,6 +51,7 @@ Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to Y
 - ✅ Edit, Duplicate, Reveal file in Finder, Unschedule, Delete draft
 - ✅ Live upload progress, **Upload now**, **Retry**, **Open in YouTube Studio**, and the reason a post failed
 - ✅ **Check status** button to ask YouTube for the latest state right away
+- ✅ **First days**: posts that went public in the last week, with their views at 1 h, 3 h, 6 h, 12 h, 24 h, 2 days and 7 days against your earlier uploads at the same point: **Taking off** (2× typical or more), **Typical**, or **Slow start** (under 40%); the same badge sits on each uploaded post's row
 - ✅ **Approve** autoposts made in Review mode, one at a time or all at once per rule
 - ✅ **Swap clip** for autoposts before upload: pick from the rule's next clips; the old clip is skipped from then on
 - ✅ Select several posts (checkbox on each row) for bulk **Approve**, **Upload now**, **Retry**, **Duplicate**, **Unschedule** and **Delete drafts**; **Select all** appears once something is selected
@@ -247,6 +248,7 @@ Newest first. The website's [changelog page](https://slimeraps.github.io/channel
 
 ### Unreleased
 
+- **Early views (2026-11-30):** a background job saves each new public upload's views at 1 h, 3 h, 6 h, 12 h, 24 h, 2 days and 7 days after it goes public, on every connected channel (uploads made outside ChannelDeck too). The Queue's new **First days** box (and each uploaded post's row) compares the latest one with the middle of your last 30 uploads of the same kind (Shorts or videos) at the same point: **Taking off** at 2× or more, **Slow start** under 40%, otherwise **Typical**; it shows just the view count until 5 earlier uploads have that milestone. A milestone missed while the Mac was asleep is skipped, not saved late. Every 30 minutes it reads each channel's newest 50 uploads (1 unit) and, only when one is new or has a milestone due, their statistics (1 unit per 50): about 50–60 units a day per channel. Saved in a new `video_snapshots` table (migration `0014_video_snapshots`), not in backups.
 - **Insights make more sense (2026-11-30):**
   - **Fair to older videos:** videos are ranked by views compared with your other uploads of a similar age ("2.3× typical"), from a curve fitted to the channel's own videos (log views against log age). Views per day since publishing ranked nearly every new Short above every older one, since most Short views come in the first days.
   - **In short:** a few plain sentences at the top: how far apart the best and worst are, whether YouTube barely showed the worst in the Shorts feed (or Home and suggested for videos) and where their views came from instead, and the clearest difference you control.
