@@ -9,7 +9,7 @@ import {
   type InsightsReport,
   type InsightVideo,
   type InsightWindow,
-  MIN_RATED_VIEWS,
+  BARELY_SHOWN_VIEWS,
   TRAFFIC_LABELS,
   type TrafficGroup
 } from '@shared/schemas/insights'
@@ -185,20 +185,21 @@ function VideoList({ title, videos }: { title: string; videos: InsightVideo[] })
 /** "3.2×", "0.4×", "0.05×" (same as the report's summary). */
 function times(x: number): string {
   if (x >= 10) return `${Math.round(x)}×`
+  if (x < 0.01) return '<0.01×'
   return `${x >= 0.1 ? x.toFixed(1) : x.toFixed(2)}×`
 }
 
-/** " · 73% viewed", " · watched 1.2× through" (replays), or nothing when there are too few views. */
+/** " · 73% viewed" or " · watched 1.2× through" (replays). */
 function viewedLabel(v: InsightVideo): string {
   const p = v.averageViewPercentage
-  if (p === null || v.views < MIN_RATED_VIEWS) return ''
+  if (p === null) return ''
   return p > 100 ? ` · watched ${(p / 100).toFixed(1)}× through` : ` · ${Math.round(p)}% viewed`
 }
 
 /** "92% still watching at 3s"; replays can push it past 100%, which reads as an error. */
 function hookLabel(v: InsightVideo): string {
   const r = v.retention
-  if (!r || v.views < MIN_RATED_VIEWS) return ''
+  if (!r) return ''
   return r.atHook >= 100
     ? `100%+ still watching at ${r.hookSec}s (replays count)`
     : `${Math.round(r.atHook)}% still watching at ${r.hookSec}s`
@@ -322,6 +323,14 @@ function Report({ report }: { report: InsightsReport }): React.JSX.Element {
           empty="Nothing that most of them share and most of your best don’t."
         />
       </div>
+      {report.barelyShown ? (
+        <Findings
+          title={`Why ${report.barelyShown.count} ${plural} barely got shown`}
+          subtitle={`Your ${plural} with fewer than ${BARELY_SHOWN_VIEWS} views compared with all the others, on things you decide.`}
+          findings={report.barelyShown.findings}
+          empty={`Nothing you decide (time, length, title, game, layout, clip) clearly sets them apart. It may be the topic or the first seconds: Copy for Claude to look at their titles.`}
+        />
+      ) : null}
       {report.habits.length > 0 ? (
         <p className="text-xs text-muted-foreground">
           Both groups are mostly {report.habits.join(', ')}. That’s how you usually post, so it
@@ -358,8 +367,7 @@ function Report({ report }: { report: InsightsReport }): React.JSX.Element {
       <p className="text-xs text-muted-foreground">
         Looked at your newest {report.scannedVideos} uploads. Private, unlisted and live videos and
         anything under 3 days old are left out. Retention and traffic sources are read for the best
-        and worst groups only; % viewed, retention and likes per view only count videos with{' '}
-        {MIN_RATED_VIEWS}+ views. “Strong” means unlikely to be chance; “Possible” could still be
+        and worst groups only. “Strong” means unlikely to be chance; “Possible” could still be
         chance. Updated {formatRelative(report.fetchedAt)}; uses about{' '}
         {Math.ceil(report.scannedVideos / 25) + 1} of your daily YouTube units (YouTube Analytics
         has its own quota).

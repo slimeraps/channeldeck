@@ -384,18 +384,23 @@ describe('ageCurve', () => {
     expect(formatTimes(2.04)).toBe('2.0×')
     expect(formatTimes(0.44)).toBe('0.4×')
     expect(formatTimes(0.044)).toBe('0.04×')
+    expect(formatTimes(0.004)).toBe('under 0.01×')
   })
 })
 
-describe('videos with very few views', () => {
-  // The worst Shorts have a dozen views each, mostly fans who watch to the end.
-  const videos = Array.from({ length: 30 }, (_, i) =>
-    video(i, {
-      views: i < 10 ? 2000 + i : 12 + i,
-      averageViewPercentage: i < 10 ? 60 : 115,
-      retention: { hookSec: 3, atHook: i < 10 ? 90 : 120, atHalf: 60, atEnd: 40, biggestDropSec: 1 }
+describe('barely shown videos', () => {
+  // 10 Shorts went up in the morning and got a dozen views, mostly fans who watched to the end;
+  // the other 20 went up in the evening and got hundreds.
+  const videos = Array.from({ length: 30 }, (_, i) => {
+    const low = i < 10
+    const day = new Date(NOW.getTime() - (5 + i) * DAY)
+    day.setUTCHours(low ? 9 : 20, 0, 0, 0)
+    return video(i, {
+      publishedAt: day.toISOString(),
+      views: low ? 3 + i : 400 + i * 10,
+      averageViewPercentage: low ? 115 : 60
     })
-  )
+  })
   const result = analyzeVideos({
     videos,
     format: 'shorts',
@@ -406,12 +411,41 @@ describe('videos with very few views', () => {
     scannedVideos: 30
   })
 
-  it('leaves their rates out instead of calling them better', () => {
-    expect(result.differences.some((f) => f.about === 'result')).toBe(false)
-    expect(result.summary).toContain(
-      'Your worst Shorts have very few views (typically 25), too few to judge % viewed, retention ' +
-        'or likes per view, so those rates only count videos with 50+ views.'
+  it('stay in the comparison, rates included', () => {
+    expect(result.worst.every((v) => v.views < 50)).toBe(true)
+    expect(result.differences.map((f) => f.text)).toContain('Best videos lose viewers sooner.')
+    expect(result.prompt).toContain('115%')
+  })
+
+  it('are compared with the rest on the things you decide', () => {
+    expect(result.barelyShown?.count).toBe(10)
+    expect(result.barelyShown?.findings.map((f) => f.text)).toContain(
+      'Barely shown Shorts are more often posted in the morning (6 am–12 pm).'
     )
-    expect(result.prompt).not.toContain('115%')
+    expect(result.barelyShown?.findings.every((f) => f.about === 'choice')).toBe(true)
+    expect(result.barelyShown?.findings[0]?.detail).toMatch(
+      /^Barely shown: \d+ of 10\. The rest: \d+ of 20\.$/
+    )
+    expect(result.summary).toContain(
+      '10 of your 30 Shorts got fewer than 50 views: YouTube barely showed them. Clearest ' +
+        'difference from the rest: barely shown Shorts are more often posted in the morning (6 am–12 pm).'
+    )
+    expect(result.prompt).toContain('Barely shown (10 with under 50 views) vs. all the rest')
+  })
+
+  it('need a few on each side', () => {
+    const few = analyzeVideos({
+      videos: videos.slice(7),
+      format: 'shorts',
+      window: 'all',
+      now: NOW,
+      zone: 'UTC',
+      channelTitle: 'Demo',
+      scannedVideos: 23
+    })
+    expect(few.barelyShown).toBeNull()
+    expect(few.summary).toContain(
+      '3 of your 23 Shorts got fewer than 50 views: YouTube barely showed them.'
+    )
   })
 })

@@ -7,7 +7,7 @@ import {
   type InsightsReport,
   type InsightVideo,
   type InsightWindow,
-  MIN_RATED_VIEWS,
+  BARELY_SHOWN_VIEWS,
   TRAFFIC_GROUPS,
   TRAFFIC_LABELS,
   type TrafficGroup
@@ -199,11 +199,6 @@ export function aboutOf(key: string): 'choice' | 'result' {
   return RESULT_TRAITS.has(key) || key.startsWith('traffic_') ? 'result' : 'choice'
 }
 
-/** A per-view rate, or null when the video has too few views for it to mean anything. */
-function rated(v: InsightVideo, value: number | null | undefined): number | null {
-  return v.views >= MIN_RATED_VIEWS && value !== undefined ? value : null
-}
-
 function localTime(v: InsightVideo, zone: string): DateTime {
   return DateTime.fromISO(v.publishedAt, { zone: 'utc' }).setZone(zone)
 }
@@ -233,7 +228,7 @@ function boolTrait(
 }
 
 function per1k(n: number | null, views: number): number | null {
-  return n === null || views < MIN_RATED_VIEWS ? null : (n / views) * 1000
+  return n === null || views <= 0 ? null : (n / views) * 1000
 }
 
 export function formatSeconds(seconds: number): string {
@@ -350,7 +345,7 @@ export const TRAITS: readonly Trait[] = [
     kind: 'number',
     key: 'viewed',
     label: 'average % viewed',
-    value: (v) => rated(v, v.averageViewPercentage),
+    value: (v) => v.averageViewPercentage,
     format: (n) => `${Math.round(n)}% viewed`,
     higher: 'keep viewers watching longer',
     lower: 'lose viewers sooner',
@@ -432,7 +427,7 @@ export function traitsFor(format: InsightFormat): Trait[] {
     percentTrait(
       'hook',
       `viewers still watching at ${hook}s`,
-      (v) => rated(v, v.retention?.atHook ?? null),
+      (v) => v.retention?.atHook ?? null,
       `hold more viewers through the first ${hook} seconds`,
       `lose more viewers in the first ${hook} seconds`,
       `still watching at ${hook}s`
@@ -440,7 +435,7 @@ export function traitsFor(format: InsightFormat): Trait[] {
     percentTrait(
       'half',
       'viewers still watching halfway',
-      (v) => rated(v, v.retention?.atHalf ?? null),
+      (v) => v.retention?.atHalf ?? null,
       'keep more viewers to the halfway point',
       'keep fewer viewers to the halfway point',
       'still watching halfway'
@@ -448,7 +443,7 @@ export function traitsFor(format: InsightFormat): Trait[] {
     percentTrait(
       'end',
       'viewers still watching at the end',
-      (v) => rated(v, v.retention?.atEnd ?? null),
+      (v) => v.retention?.atEnd ?? null,
       'keep more viewers to the end',
       'keep fewer viewers to the end',
       'still watching at the end'
@@ -496,7 +491,7 @@ export function traitsFor(format: InsightFormat): Trait[] {
         'stayed',
         'plays that stayed (engaged views ÷ views)',
         (v) =>
-          v.engagedViews === null || v.views < MIN_RATED_VIEWS
+          v.engagedViews === null || v.views <= 0
             ? null
             : Math.min(100, (v.engagedViews / v.views) * 100),
         'get swiped away less (more engaged views per play)',
@@ -937,11 +932,32 @@ function habitsOf(
   return habits
 }
 
+/** How two compared groups are named in findings. */
+interface GroupNames {
+  kind: 'difference' | 'barely_shown'
+  /** Sentence subjects: "Best videos", "Barely shown Shorts". */
+  a: string
+  b: string
+  /** Short labels for the numbers: "Best", "Barely shown". */
+  aShort: string
+  bShort: string
+}
+
+const BEST_VS_WORST: GroupNames = {
+  kind: 'difference',
+  a: 'Best videos',
+  b: 'Worst videos',
+  aShort: 'Best',
+  bShort: 'Worst'
+}
+
+/** What one group does differently from another (best vs. worst, barely shown vs. the rest). */
 function differenceFindings(
   best: readonly InsightVideo[],
   worst: readonly InsightVideo[],
   zone: string,
-  traits: readonly Trait[]
+  traits: readonly Trait[],
+  names: GroupNames = BEST_VS_WORST
 ): InsightFinding[] {
   const scored: Scored[] = []
   for (const trait of traits) {
@@ -962,10 +978,10 @@ function differenceFindings(
         scored.push({
           score: p,
           finding: {
-            kind: 'difference',
+            kind: names.kind,
             about: aboutOf(trait.key),
-            text: `${bestLeans ? 'Best' : 'Worst'} videos are more often ${trait.phrase(value)}.`,
-            detail: `Best: ${bIds.length} of ${best.length}. Worst: ${wIds.length} of ${worst.length}.`,
+            text: `${bestLeans ? names.a : names.b} are more often ${trait.phrase(value)}.`,
+            detail: `${names.aShort}: ${bIds.length} of ${best.length}. ${names.bShort}: ${wIds.length} of ${worst.length}.`,
             strength,
             videoIds: [...bIds, ...wIds]
           }
@@ -984,10 +1000,10 @@ function differenceFindings(
       scored.push({
         score: p,
         finding: {
-          kind: 'difference',
+          kind: names.kind,
           about: aboutOf(trait.key),
-          text: `Best videos ${bm > wm ? trait.higher : trait.lower}.`,
-          detail: `Median: best ${(trait.short ?? trait.format)(bm)}, worst ${(trait.short ?? trait.format)(wm)}.`,
+          text: `${names.a} ${bm > wm ? trait.higher : trait.lower}.`,
+          detail: `Median: ${names.aShort.toLowerCase()} ${(trait.short ?? trait.format)(bm)}, ${names.bShort.toLowerCase()} ${(trait.short ?? trait.format)(wm)}.`,
           strength,
           videoIds: []
         }
@@ -1000,6 +1016,37 @@ function differenceFindings(
     .map((s) => s.finding)
 }
 
+/**
+ * Videos YouTube barely showed (fewer than BARELY_SHOWN_VIEWS views) against every other
+ * compared video, on the things you decide: was it when they went up, their length, title,
+ * game, layout or clip? Null when either side has fewer than MIN_GROUP videos.
+ */
+export function barelyShownFindings(
+  ranked: readonly InsightVideo[],
+  format: InsightFormat,
+  zone: string,
+  traits: readonly Trait[]
+): InsightsReport['barelyShown'] {
+  const low = ranked.filter((v) => v.views < BARELY_SHOWN_VIEWS)
+  const rest = ranked.filter((v) => v.views >= BARELY_SHOWN_VIEWS)
+  if (low.length < MIN_GROUP || rest.length < MIN_GROUP) return null
+  const plural = format === 'shorts' ? 'Shorts' : 'videos'
+  const findings = differenceFindings(
+    low,
+    rest,
+    zone,
+    traits.filter((t) => aboutOf(t.key) === 'choice'),
+    {
+      kind: 'barely_shown',
+      a: `Barely shown ${plural}`,
+      b: `${plural.charAt(0).toUpperCase()}${plural.slice(1)} that got views`,
+      aShort: 'Barely shown',
+      bShort: 'The rest'
+    }
+  )
+  return { count: low.length, findings }
+}
+
 // ---------------------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------------------
@@ -1007,6 +1054,7 @@ function differenceFindings(
 /** "3.2×", "0.4×", "0.05×". */
 export function formatTimes(x: number): string {
   if (x >= 10) return `${Math.round(x)}×`
+  if (x < 0.01) return 'under 0.01×'
   if (x >= 1) return `${x.toFixed(1)}×`
   return `${x >= 0.1 ? x.toFixed(1) : x.toFixed(2)}×`
 }
@@ -1035,9 +1083,11 @@ function mainOtherSource(
 /** The report in a few plain sentences: how far apart the groups are, why, and what to try. */
 export function summarize(
   format: InsightFormat,
+  ranked: readonly InsightVideo[],
   best: readonly InsightVideo[],
   worst: readonly InsightVideo[],
-  differences: readonly InsightFinding[]
+  differences: readonly InsightFinding[],
+  barelyShown: InsightsReport['barelyShown']
 ): string[] {
   const shorts = format === 'shorts'
   const plural = shorts ? 'Shorts' : 'videos'
@@ -1071,12 +1121,18 @@ export function summarize(
     }
   }
 
-  const worstViews = median(worst.map((v) => v.views))
-  if (worstViews < MIN_RATED_VIEWS) {
+  const low = ranked.filter((v) => v.views < BARELY_SHOWN_VIEWS).length
+  if (low > 0) {
+    const top = barelyShown?.findings[0]
     lines.push(
-      `Your worst ${plural} have very few views (typically ${Math.round(worstViews)}), too few to ` +
-        `judge % viewed, retention or likes per view, so those rates only count videos with ` +
-        `${MIN_RATED_VIEWS}+ views.`
+      `${low} of your ${ranked.length} ${plural} got fewer than ${BARELY_SHOWN_VIEWS} views: ` +
+        `YouTube barely showed ${low === 1 ? 'it' : 'them'}.` +
+        (top
+          ? ` Clearest difference from the rest: ${top.text.charAt(0).toLowerCase()}${top.text.slice(1).replace(/\.$/, '')}` +
+            (top.strength === 'possible' ? ' (could still be chance).' : '.')
+          : barelyShown
+            ? ' Nothing you decide (time, length, title, game, layout) clearly sets them apart, so look at the topic and the first seconds.'
+            : '')
     )
   }
 
@@ -1122,6 +1178,7 @@ export function analyzeVideos(args: AnalyzeArgs): InsightsAnalysis {
         `This channel has ${ranked.length}.`,
       summary: [],
       habits: [],
+      barelyShown: null,
       best: [],
       worst: [],
       commonBest: [],
@@ -1135,12 +1192,14 @@ export function analyzeVideos(args: AnalyzeArgs): InsightsAnalysis {
   const best = ranked.slice(0, size)
   const worst = ranked.slice(-size).reverse()
   const differences = differenceFindings(best, worst, args.zone, traits)
+  const barelyShown = barelyShownFindings(ranked, args.format, args.zone, traits)
   const analysis: InsightsAnalysis = {
     ...base,
     groupSize: size,
     notEnough: null,
-    summary: summarize(args.format, best, worst, differences),
+    summary: summarize(args.format, ranked, best, worst, differences, barelyShown),
     habits: habitsOf(best, worst, args.zone, traits),
+    barelyShown,
     best,
     worst,
     commonBest: commonFindings('common_best', best, worst, args.zone, traits),
@@ -1184,7 +1243,7 @@ function videoTable(videos: readonly InsightVideo[], format: InsightFormat, zone
     const likes = per1k(v.likes, v.views)
     const shares = per1k(v.shares, v.views)
     const stayed =
-      v.engagedViews === null || v.views < MIN_RATED_VIEWS
+      v.engagedViews === null || v.views <= 0
         ? null
         : Math.min(100, (v.engagedViews / v.views) * 100)
     const r = v.retention
@@ -1200,11 +1259,9 @@ function videoTable(videos: readonly InsightVideo[], format: InsightFormat, zone
       String(Math.round(v.views)),
       formatTimes(v.score),
       ...(shorts ? [pctOrDash(stayed)] : []),
-      pctOrDash(rated(v, v.averageViewPercentage)),
-      r && v.views >= MIN_RATED_VIEWS
-        ? `${Math.round(r.atHook)}% / ${Math.round(r.atHalf)}% / ${Math.round(r.atEnd)}%`
-        : '–',
-      r && v.views >= MIN_RATED_VIEWS ? formatSeconds(r.biggestDropSec) : '–',
+      pctOrDash(v.averageViewPercentage),
+      r ? `${Math.round(r.atHook)}% / ${Math.round(r.atHalf)}% / ${Math.round(r.atEnd)}%` : '–',
+      r ? formatSeconds(r.biggestDropSec) : '–',
       cell(topTraffic(v.traffic) ?? '–'),
       likes === null ? '–' : oneDecimal(likes),
       shares === null ? '–' : oneDecimal(shares),
@@ -1288,8 +1345,7 @@ export function claudePrompt(
       `day and time, retention (still watching at ${hook}s, halfway and at the end, and where the ` +
       'biggest drop is), traffic sources, and engagement. Point to specific videos as evidence. If a ' +
       'pattern rests on only a few videos, or the groups look too alike to tell apart, say so instead ' +
-      `of guessing. Rates (% viewed, retention, likes) are left blank for videos under ${MIN_RATED_VIEWS} ` +
-      'views, since a handful of viewers says little. Then finish with 3 to 5 concrete, testable things I should try next, most promising first.',
+      'of guessing. Then finish with 3 to 5 concrete, testable things I should try next, most promising first.',
     '',
     `## Best ${n} (most views for their age)`,
     videoTable(analysis.best, analysis.format, zone),
@@ -1324,6 +1380,13 @@ export function claudePrompt(
     '',
     'Differences between the groups (Strong = p < 0.05, Possible = p < 0.2):',
     findingLines(analysis.differences),
+    ...(analysis.barelyShown
+      ? [
+          '',
+          `Barely shown (${analysis.barelyShown.count} with under ${BARELY_SHOWN_VIEWS} views) vs. all the rest, on things I decide:`,
+          findingLines(analysis.barelyShown.findings)
+        ]
+      : []),
     ''
   ].join('\n')
 }
