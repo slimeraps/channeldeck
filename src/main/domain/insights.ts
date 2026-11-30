@@ -7,6 +7,7 @@ import {
   type InsightsReport,
   type InsightVideo,
   type InsightWindow,
+  MIN_RATED_VIEWS,
   TRAFFIC_GROUPS,
   TRAFFIC_LABELS,
   type TrafficGroup
@@ -17,8 +18,10 @@ import {
  * share or do differently. Only measurable traits (posting time, length, title shape, game,
  * layout, how viewers behaved); the "Copy for Claude" prompt hands the rest to Claude.
  *
- * Ranking: views per day since publishing, within one channel and one format, so a new video
- * isn't punished for being new and an old one doesn't win just by being old.
+ * Ranking: views compared with a typical video of the same age, within one channel and one
+ * format. Most views come in the first days, so plain views per day would rank every new video
+ * above every old one; total views would do the opposite. A curve fitted to the channel's own
+ * videos (log views against log age) says what's typical at each age.
  * Differences: Fisher's exact test (yes/no traits) and Mann–Whitney U (numbers), two-sided.
  */
 
@@ -35,7 +38,7 @@ const MAX_COMMON = 8
 const MAX_DIFFERENCES = 15
 
 /** One upload before ranking. */
-export type InsightCandidate = Omit<InsightVideo, 'viewsPerDay'> & { isShort: boolean }
+export type InsightCandidate = Omit<InsightVideo, 'viewsPerDay' | 'score'> & { isShort: boolean }
 
 export interface AnalyzeArgs {
   videos: readonly InsightCandidate[]
@@ -168,6 +171,8 @@ interface NumberTrait {
   label: string
   value: (v: InsightVideo) => number | null
   format: (n: number) => string
+  /** Shorter format for the "Median: best …, worst …" line, when the sentence says what it is. */
+  short?: (n: number) => string
   /** Words for "best videos …" when their median is higher / lower. */
   higher: string
   lower: string
@@ -176,6 +181,28 @@ interface NumberTrait {
 }
 
 type Trait = CategoryTrait | NumberTrait
+
+/** Traits that describe how viewers and YouTube responded rather than something you decide. */
+const RESULT_TRAITS = new Set([
+  'viewed',
+  'likes',
+  'comments',
+  'shares',
+  'subscribers',
+  'hook',
+  'half',
+  'end',
+  'stayed'
+])
+
+export function aboutOf(key: string): 'choice' | 'result' {
+  return RESULT_TRAITS.has(key) || key.startsWith('traffic_') ? 'result' : 'choice'
+}
+
+/** A per-view rate, or null when the video has too few views for it to mean anything. */
+function rated(v: InsightVideo, value: number | null | undefined): number | null {
+  return v.views >= MIN_RATED_VIEWS && value !== undefined ? value : null
+}
 
 function localTime(v: InsightVideo, zone: string): DateTime {
   return DateTime.fromISO(v.publishedAt, { zone: 'utc' }).setZone(zone)
@@ -206,7 +233,7 @@ function boolTrait(
 }
 
 function per1k(n: number | null, views: number): number | null {
-  return n === null || views <= 0 ? null : (n / views) * 1000
+  return n === null || views < MIN_RATED_VIEWS ? null : (n / views) * 1000
 }
 
 export function formatSeconds(seconds: number): string {
@@ -323,7 +350,7 @@ export const TRAITS: readonly Trait[] = [
     kind: 'number',
     key: 'viewed',
     label: 'average % viewed',
-    value: (v) => v.averageViewPercentage,
+    value: (v) => rated(v, v.averageViewPercentage),
     format: (n) => `${Math.round(n)}% viewed`,
     higher: 'keep viewers watching longer',
     lower: 'lose viewers sooner',
@@ -390,6 +417,7 @@ function percentTrait(
     label,
     value,
     format: (n) => `${Math.round(n)}% ${unit}`,
+    short: (n) => `${Math.round(n)}%`,
     higher,
     lower,
     describeRange: false
@@ -404,7 +432,7 @@ export function traitsFor(format: InsightFormat): Trait[] {
     percentTrait(
       'hook',
       `viewers still watching at ${hook}s`,
-      (v) => v.retention?.atHook ?? null,
+      (v) => rated(v, v.retention?.atHook ?? null),
       `hold more viewers through the first ${hook} seconds`,
       `lose more viewers in the first ${hook} seconds`,
       `still watching at ${hook}s`
@@ -412,7 +440,7 @@ export function traitsFor(format: InsightFormat): Trait[] {
     percentTrait(
       'half',
       'viewers still watching halfway',
-      (v) => v.retention?.atHalf ?? null,
+      (v) => rated(v, v.retention?.atHalf ?? null),
       'keep more viewers to the halfway point',
       'keep fewer viewers to the halfway point',
       'still watching halfway'
@@ -420,7 +448,7 @@ export function traitsFor(format: InsightFormat): Trait[] {
     percentTrait(
       'end',
       'viewers still watching at the end',
-      (v) => v.retention?.atEnd ?? null,
+      (v) => rated(v, v.retention?.atEnd ?? null),
       'keep more viewers to the end',
       'keep fewer viewers to the end',
       'still watching at the end'
@@ -468,7 +496,7 @@ export function traitsFor(format: InsightFormat): Trait[] {
         'stayed',
         'plays that stayed (engaged views ÷ views)',
         (v) =>
-          v.engagedViews === null || v.views <= 0
+          v.engagedViews === null || v.views < MIN_RATED_VIEWS
             ? null
             : Math.min(100, (v.engagedViews / v.views) * 100),
         'get swiped away less (more engaged views per play)',
@@ -630,18 +658,17 @@ function breakdown(
   title: string,
   videos: readonly InsightVideo[],
   buckets: readonly Bucket[],
-  zone: string,
-  channelMedian: number
+  zone: string
 ): InsightBreakdown | null {
   const rows = buckets
     .map((b) => {
-      const values = videos.filter((v) => b.test(v, zone)).map((v) => v.viewsPerDay)
-      const med = median(values)
+      const inBucket = videos.filter((v) => b.test(v, zone))
       return {
         label: b.label,
-        count: values.length,
-        medianViewsPerDay: med,
-        relative: channelMedian > 0 ? med / channelMedian : 0
+        count: inBucket.length,
+        medianViewsPerDay: median(inBucket.map((v) => v.viewsPerDay)),
+        // Scores are already relative to the channel's typical video of the same age.
+        relative: median(inBucket.map((v) => v.score))
       }
     })
     .filter((r) => r.count > 0)
@@ -665,13 +692,12 @@ function valueBuckets(
     .map(([x]) => ({ label: label(x), test: (v) => value(v) === x }))
 }
 
-/** Median views per day by posting day, time, length, title length, game and source. */
+/** Median score by posting day, time, length, title length, game and source. */
 export function breakdowns(
   videos: readonly InsightVideo[],
   format: InsightFormat,
   zone: string
 ): InsightBreakdown[] {
-  const channelMedian = median(videos.map((v) => v.viewsPerDay))
   const capitalize = (x: string) => x.charAt(0).toUpperCase() + x.slice(1)
   return [
     breakdown(
@@ -682,8 +708,7 @@ export function breakdowns(
         label: day,
         test: (v, z) => WEEKDAYS[localTime(v, z).weekday - 1] === day
       })),
-      zone,
-      channelMedian
+      zone
     ),
     breakdown(
       'time',
@@ -693,18 +718,16 @@ export function breakdowns(
         label: capitalize(slot.replace(/^the /, '')),
         test: (v, z) => timeOfDay(localTime(v, z).hour) === slot
       })),
-      zone,
-      channelMedian
+      zone
     ),
-    breakdown('length', 'By length', videos, lengthBuckets(format), zone, channelMedian),
-    breakdown('title', 'By title length', videos, TITLE_BUCKETS, zone, channelMedian),
+    breakdown('length', 'By length', videos, lengthBuckets(format), zone),
+    breakdown('title', 'By title length', videos, TITLE_BUCKETS, zone),
     breakdown(
       'game',
       'By game',
       videos,
       valueBuckets(videos, (v) => v.game),
-      zone,
-      channelMedian
+      zone
     ),
     breakdown(
       'source',
@@ -715,8 +738,7 @@ export function breakdowns(
         (v) => v.source,
         (x) => SOURCE_LABELS[x] ?? x
       ),
-      zone,
-      channelMedian
+      zone
     )
   ].filter((b): b is InsightBreakdown => b !== null)
 }
@@ -729,6 +751,32 @@ export function ageDays(publishedAt: string, now: Date): number {
   return (now.getTime() - Date.parse(publishedAt)) / 86_400_000
 }
 
+/**
+ * How views typically grow with age on this channel: a least-squares line through
+ * (log age, log views), slope kept between 0 (views stop growing after the first days, like most
+ * Shorts) and 1 (views keep coming at a steady rate).
+ */
+export function ageCurve(points: readonly { ageDays: number; views: number }[]): {
+  intercept: number
+  slope: number
+} {
+  const xs = points.map((p) => Math.log(Math.max(1, p.ageDays)))
+  const ys = points.map((p) => Math.log(Math.max(0, p.views) + 1))
+  const n = points.length
+  if (n === 0) return { intercept: 0, slope: 0 }
+  const mx = xs.reduce((a, b) => a + b, 0) / n
+  const my = ys.reduce((a, b) => a + b, 0) / n
+  let sxx = 0
+  let sxy = 0
+  for (let i = 0; i < n; i++) {
+    const dx = (xs[i] as number) - mx
+    sxx += dx * dx
+    sxy += dx * ((ys[i] as number) - my)
+  }
+  const slope = sxx > 1e-9 ? Math.min(1, Math.max(0, sxy / sxx)) : 0
+  return { intercept: my - slope * mx, slope }
+}
+
 /** Videos that fit the format and window and are old enough, ranked best first. */
 export function rankVideos(
   videos: readonly InsightCandidate[],
@@ -737,17 +785,29 @@ export function rankVideos(
   now: Date
 ): InsightVideo[] {
   const maxAge = window === 'all' ? Infinity : Number(window)
-  return videos
+  const kept = videos
     .filter((v) => v.isShort === (format === 'shorts'))
     .filter((v) => {
       const age = ageDays(v.publishedAt, now)
       return age >= MIN_AGE_DAYS && age <= maxAge
     })
-    .map(({ isShort: _isShort, ...v }) => ({
+  const curve = ageCurve(
+    kept.map((v) => ({ ageDays: ageDays(v.publishedAt, now), views: v.views }))
+  )
+  const scored = kept.map(({ isShort: _isShort, ...v }) => {
+    const age = Math.max(1, ageDays(v.publishedAt, now))
+    const expected = curve.intercept + curve.slope * Math.log(age)
+    return {
       ...v,
-      viewsPerDay: v.views / Math.max(1, ageDays(v.publishedAt, now))
-    }))
-    .sort((a, b) => b.viewsPerDay - a.viewsPerDay || b.views - a.views)
+      viewsPerDay: v.views / age,
+      score: Math.exp(Math.log(Math.max(0, v.views) + 1) - expected)
+    }
+  })
+  // 1.0 = the channel's median video, so "2×" reads as "twice as many views as typical".
+  const typical = median(scored.map((v) => v.score)) || 1
+  return scored
+    .map((v) => ({ ...v, score: v.score / typical }))
+    .sort((a, b) => b.score - a.score || b.views - a.views)
 }
 
 /** Top and bottom fifth, at least MIN_GROUP and at most MAX_GROUP each; 0 = not enough. */
@@ -782,6 +842,13 @@ function categoryValues(trait: CategoryTrait, group: readonly InsightVideo[], zo
   return byValue
 }
 
+/** "37 to 87 characters" rather than "37 characters to 87 characters". */
+export function fromTo(lo: string, hi: string): string {
+  const a = /^(\d+(?:\.\d+)?)([^\d:].*)$/.exec(lo)
+  const b = /^(\d+(?:\.\d+)?)([^\d:].*)$/.exec(hi)
+  return a && b && a[2] === b[2] ? `${a[1]} to ${hi}` : `${lo} to ${hi}`
+}
+
 function commonFindings(
   kind: 'common_best' | 'common_worst',
   group: readonly InsightVideo[],
@@ -801,12 +868,15 @@ function commonFindings(
         if (trait.yesNo && value === 'no') continue
         if (ids.length < 3 || ids.length / n < COMMON_SHARE) continue
         const otherCount = theirs.get(value)?.length ?? 0
+        const otherShare = otherCount / Math.max(1, other.length)
+        // Most of both groups do it: a habit (see habitsOf), not something that sets this group apart.
+        if (otherShare >= COMMON_SHARE) continue
         const share = ids.length / n
         scored.push({
-          // What sets the group apart comes before what both groups share.
-          score: share + (share - otherCount / Math.max(1, other.length)) / 2,
+          score: share + (share - otherShare) / 2,
           finding: {
             kind,
+            about: aboutOf(trait.key),
             text: `${ids.length} of ${n} are ${trait.phrase(value)}.`,
             detail: `${otherName} videos: ${otherCount} of ${other.length}.`,
             strength: 'common',
@@ -820,15 +890,18 @@ function commonFindings(
       const lo = trait.format(quantile(values, 0.25))
       const hi = trait.format(quantile(values, 0.75))
       const otherValues = other.map(trait.value).filter((x): x is number => x !== null)
+      const label = trait.label.charAt(0).toUpperCase() + trait.label.slice(1)
       scored.push({
         score: 0.5,
         finding: {
           kind,
-          text:
-            lo === hi
-              ? `Typical ${trait.label}: ${lo}.`
-              : `Typical ${trait.label}: ${lo} to ${hi} (the middle half).`,
-          detail: `Median ${trait.format(median(values))}; ${otherName.toLowerCase()} videos ${trait.format(median(otherValues))}.`,
+          about: aboutOf(trait.key),
+          text: lo === hi ? `${label}: ${lo}.` : `${label}: usually ${fromTo(lo, hi)}.`,
+          detail:
+            `Half of them fall in that range; median ${trait.format(median(values))}` +
+            (otherValues.length > 0
+              ? `, ${otherName.toLowerCase()} videos ${trait.format(median(otherValues))}.`
+              : '.'),
           strength: 'common',
           videoIds: []
         }
@@ -839,6 +912,29 @@ function commonFindings(
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_COMMON)
     .map((s) => s.finding)
+}
+
+/** What most of the best and most of the worst share ("autoposts"): how the channel posts. */
+function habitsOf(
+  best: readonly InsightVideo[],
+  worst: readonly InsightVideo[],
+  zone: string,
+  traits: readonly Trait[]
+): string[] {
+  const habits: string[] = []
+  for (const trait of traits) {
+    if (trait.kind !== 'category') continue
+    const b = categoryValues(trait, best, zone)
+    const w = categoryValues(trait, worst, zone)
+    for (const [value, ids] of b) {
+      if (trait.yesNo && value === 'no') continue
+      const wCount = w.get(value)?.length ?? 0
+      if (ids.length / best.length >= COMMON_SHARE && wCount / worst.length >= COMMON_SHARE) {
+        habits.push(trait.phrase(value))
+      }
+    }
+  }
+  return habits
 }
 
 function differenceFindings(
@@ -867,6 +963,7 @@ function differenceFindings(
           score: p,
           finding: {
             kind: 'difference',
+            about: aboutOf(trait.key),
             text: `${bestLeans ? 'Best' : 'Worst'} videos are more often ${trait.phrase(value)}.`,
             detail: `Best: ${bIds.length} of ${best.length}. Worst: ${wIds.length} of ${worst.length}.`,
             strength,
@@ -888,8 +985,9 @@ function differenceFindings(
         score: p,
         finding: {
           kind: 'difference',
+          about: aboutOf(trait.key),
           text: `Best videos ${bm > wm ? trait.higher : trait.lower}.`,
-          detail: `Median: best ${trait.format(bm)}, worst ${trait.format(wm)}.`,
+          detail: `Median: best ${(trait.short ?? trait.format)(bm)}, worst ${(trait.short ?? trait.format)(wm)}.`,
           strength,
           videoIds: []
         }
@@ -900,6 +998,102 @@ function differenceFindings(
     .sort((a, b) => a.score - b.score)
     .slice(0, MAX_DIFFERENCES)
     .map((s) => s.finding)
+}
+
+// ---------------------------------------------------------------------------------------
+// Summary
+// ---------------------------------------------------------------------------------------
+
+/** "3.2×", "0.4×", "0.05×". */
+export function formatTimes(x: number): string {
+  if (x >= 10) return `${Math.round(x)}×`
+  if (x >= 1) return `${x.toFixed(1)}×`
+  return `${x >= 0.1 ? x.toFixed(1) : x.toFixed(2)}×`
+}
+
+/** % of a video's views that came from YouTube recommending it (the feed for its format). */
+function feedShare(v: InsightVideo, format: InsightFormat): number | null {
+  if (!v.traffic) return null
+  return format === 'shorts' ? v.traffic.shorts_feed : v.traffic.browse + v.traffic.suggested
+}
+
+/** Where a group's views mostly came from, apart from the feed. */
+function mainOtherSource(
+  group: readonly InsightVideo[],
+  format: InsightFormat
+): TrafficGroup | null {
+  const feed: TrafficGroup[] = format === 'shorts' ? ['shorts_feed'] : ['browse', 'suggested']
+  const withTraffic = group.filter((v) => v.traffic)
+  if (withTraffic.length === 0) return null
+  const totals = TRAFFIC_GROUPS.filter((g) => !feed.includes(g) && g !== 'other').map(
+    (g) => [g, withTraffic.reduce((sum, v) => sum + (v.traffic?.[g] ?? 0), 0)] as const
+  )
+  const [top] = [...totals].sort((a, b) => b[1] - a[1])
+  return top && top[1] > 0 ? top[0] : null
+}
+
+/** The report in a few plain sentences: how far apart the groups are, why, and what to try. */
+export function summarize(
+  format: InsightFormat,
+  best: readonly InsightVideo[],
+  worst: readonly InsightVideo[],
+  differences: readonly InsightFinding[]
+): string[] {
+  const shorts = format === 'shorts'
+  const plural = shorts ? 'Shorts' : 'videos'
+  const one = shorts ? 'Short' : 'video'
+  const lines = [
+    `Your best ${best.length} ${plural} got ${formatTimes(median(best.map((v) => v.score)))} the views ` +
+      `of a typical ${one} the same age; your worst ${worst.length} got ` +
+      `${formatTimes(median(worst.map((v) => v.score)))}.`
+  ]
+
+  const bestFeed = best.map((v) => feedShare(v, format)).filter((x): x is number => x !== null)
+  const worstFeed = worst.map((v) => feedShare(v, format)).filter((x): x is number => x !== null)
+  if (bestFeed.length >= MIN_GROUP && worstFeed.length >= MIN_GROUP) {
+    const b = median(bestFeed)
+    const w = median(worstFeed)
+    if (b - w >= 20) {
+      const where = shorts ? 'the Shorts feed' : 'Home and suggested videos'
+      const other = mainOtherSource(worst, format)
+      lines.push(
+        `YouTube barely showed your worst ${plural} in ${where}: typically ${Math.round(w)}% of ` +
+          `their views came from there, against ${Math.round(b)}% for your best.` +
+          (other === 'channel'
+            ? ' Most of their views came from your channel page instead, so from people who already follow you.'
+            : other
+              ? ` More of their views came from ${TRAFFIC_LABELS[other]} instead.`
+              : '') +
+          (shorts
+            ? ' The feed shows a Short to more people when the first viewers keep watching, so the first seconds matter most.'
+            : '')
+      )
+    }
+  }
+
+  const worstViews = median(worst.map((v) => v.views))
+  if (worstViews < MIN_RATED_VIEWS) {
+    lines.push(
+      `Your worst ${plural} have very few views (typically ${Math.round(worstViews)}), too few to ` +
+        `judge % viewed, retention or likes per view, so those rates only count videos with ` +
+        `${MIN_RATED_VIEWS}+ views.`
+    )
+  }
+
+  const choice = differences.find((f) => f.about === 'choice')
+  if (choice) {
+    const sentence = choice.text.replace(/\.$/, '')
+    lines.push(
+      `Clearest difference you control: ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}` +
+        (choice.strength === 'possible' ? ' (could still be chance).' : '.')
+    )
+  } else {
+    lines.push(
+      'Nothing you control (posting time, length, title, game, layout, clip) clearly separates ' +
+        'the two groups yet. Copy for Claude to look at titles and topics.'
+    )
+  }
+  return lines
 }
 
 // ---------------------------------------------------------------------------------------
@@ -926,6 +1120,8 @@ export function analyzeVideos(args: AnalyzeArgs): InsightsAnalysis {
         `Insights need at least ${MIN_VIDEOS} public ${what} that are ${MIN_AGE_DAYS}+ days old` +
         `${args.window === 'all' ? '' : ` and from the last ${args.window} days`}. ` +
         `This channel has ${ranked.length}.`,
+      summary: [],
+      habits: [],
       best: [],
       worst: [],
       commonBest: [],
@@ -938,15 +1134,18 @@ export function analyzeVideos(args: AnalyzeArgs): InsightsAnalysis {
   const traits = traitsFor(args.format)
   const best = ranked.slice(0, size)
   const worst = ranked.slice(-size).reverse()
+  const differences = differenceFindings(best, worst, args.zone, traits)
   const analysis: InsightsAnalysis = {
     ...base,
     groupSize: size,
     notEnough: null,
+    summary: summarize(args.format, best, worst, differences),
+    habits: habitsOf(best, worst, args.zone, traits),
     best,
     worst,
     commonBest: commonFindings('common_best', best, worst, args.zone, traits),
     commonWorst: commonFindings('common_worst', worst, best, args.zone, traits),
-    differences: differenceFindings(best, worst, args.zone, traits),
+    differences,
     breakdowns: breakdowns(ranked, args.format, args.zone),
     prompt: ''
   }
@@ -985,7 +1184,7 @@ function videoTable(videos: readonly InsightVideo[], format: InsightFormat, zone
     const likes = per1k(v.likes, v.views)
     const shares = per1k(v.shares, v.views)
     const stayed =
-      v.engagedViews === null || v.views <= 0
+      v.engagedViews === null || v.views < MIN_RATED_VIEWS
         ? null
         : Math.min(100, (v.engagedViews / v.views) * 100)
     const r = v.retention
@@ -999,11 +1198,13 @@ function videoTable(videos: readonly InsightVideo[], format: InsightFormat, zone
       when,
       formatSeconds(v.durationSec),
       String(Math.round(v.views)),
-      oneDecimal(v.viewsPerDay),
+      formatTimes(v.score),
       ...(shorts ? [pctOrDash(stayed)] : []),
-      pctOrDash(v.averageViewPercentage),
-      r ? `${Math.round(r.atHook)}% / ${Math.round(r.atHalf)}% / ${Math.round(r.atEnd)}%` : '–',
-      r ? formatSeconds(r.biggestDropSec) : '–',
+      pctOrDash(rated(v, v.averageViewPercentage)),
+      r && v.views >= MIN_RATED_VIEWS
+        ? `${Math.round(r.atHook)}% / ${Math.round(r.atHalf)}% / ${Math.round(r.atEnd)}%`
+        : '–',
+      r && v.views >= MIN_RATED_VIEWS ? formatSeconds(r.biggestDropSec) : '–',
       cell(topTraffic(v.traffic) ?? '–'),
       likes === null ? '–' : oneDecimal(likes),
       shares === null ? '–' : oneDecimal(shares),
@@ -1020,7 +1221,7 @@ function videoTable(videos: readonly InsightVideo[], format: InsightFormat, zone
     'Published',
     'Length',
     'Views',
-    'Views/day',
+    'Vs typical',
     ...(shorts ? ['Stayed (not swiped)'] : []),
     'Avg % viewed',
     `Still watching at ${hook}s / half / end`,
@@ -1069,9 +1270,10 @@ export function claudePrompt(
   const hook = hookSeconds(analysis.format)
   return [
     `I run the YouTube channel "${cell(channelTitle)}". Below are my best and worst ${what}, ` +
-      `ranked by views per day since publishing (${analysis.comparedVideos} public ${what} from ${window}, ` +
-      `each at least ${MIN_AGE_DAYS} days old; times are ${zone}; the typical video gets ` +
-      `${oneDecimal(analysis.medianViewsPerDay)} views per day).`,
+      `ranked by views compared with my other ${what} of a similar age, since older videos have ` +
+      `had longer to collect views ("Vs typical": 2× = twice the views a typical one that age has). ` +
+      `That's ${analysis.comparedVideos} public ${what} from ${window}, each at least ${MIN_AGE_DAYS} ` +
+      `days old; times are ${zone}.`,
     '',
     'Please give me an in-depth analysis:',
     '1. What my best videos have in common with each other.',
@@ -1086,12 +1288,13 @@ export function claudePrompt(
       `day and time, retention (still watching at ${hook}s, halfway and at the end, and where the ` +
       'biggest drop is), traffic sources, and engagement. Point to specific videos as evidence. If a ' +
       'pattern rests on only a few videos, or the groups look too alike to tell apart, say so instead ' +
-      'of guessing. Finish with 3 to 5 concrete, testable things I should try next, most promising first.',
+      `of guessing. Rates (% viewed, retention, likes) are left blank for videos under ${MIN_RATED_VIEWS} ` +
+      'views, since a handful of viewers says little. Then finish with 3 to 5 concrete, testable things I should try next, most promising first.',
     '',
-    `## Best ${n} (highest views per day)`,
+    `## Best ${n} (most views for their age)`,
     videoTable(analysis.best, analysis.format, zone),
     '',
-    `## Worst ${n} (lowest views per day)`,
+    `## Worst ${n} (fewest views for their age)`,
     videoTable(analysis.worst, analysis.format, zone),
     '',
     `Retention: % of viewers who started that are still watching (YouTube's audienceWatchRatio; ` +
@@ -1104,6 +1307,15 @@ export function claudePrompt(
     '',
     '## Simple counts ChannelDeck already worked out (check them, don’t just repeat them)',
     '',
+    'Summary:',
+    ...analysis.summary.map((line) => `- ${line}`),
+    '',
+    ...(analysis.habits.length > 0
+      ? [
+          `Both groups mostly: ${analysis.habits.join('; ')} (habits, so they don't explain the gap).`,
+          ''
+        ]
+      : []),
     'Best videos have in common:',
     findingLines(analysis.commonBest),
     '',

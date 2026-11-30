@@ -9,6 +9,7 @@ import {
   type InsightsReport,
   type InsightVideo,
   type InsightWindow,
+  MIN_RATED_VIEWS,
   TRAFFIC_LABELS,
   type TrafficGroup
 } from '@shared/schemas/insights'
@@ -93,16 +94,21 @@ function StrengthTag({ strength }: { strength: InsightFinding['strength'] }) {
 
 function Findings({
   title,
+  subtitle,
   findings,
   empty
 }: {
   title: string
+  subtitle?: string
   findings: InsightFinding[]
   empty: string
 }): React.JSX.Element {
   return (
     <section className="rounded-xl border bg-card">
-      <h2 className="border-b px-4 py-3 text-sm font-semibold">{title}</h2>
+      <div className="border-b px-4 py-3">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {subtitle ? <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p> : null}
+      </div>
       {findings.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted-foreground">{empty}</p>
       ) : (
@@ -154,29 +160,48 @@ function VideoList({ title, videos }: { title: string; videos: InsightVideo[] })
               </a>
               <div className="text-xs text-muted-foreground">
                 {compact.format(v.views)} views · {formatRelative(v.publishedAt)}
-                {v.averageViewPercentage !== null
-                  ? ` · ${Math.round(v.averageViewPercentage)}% viewed`
-                  : ''}
+                {viewedLabel(v)}
               </div>
-              {v.retention || v.traffic ? (
+              {hookLabel(v) || v.traffic ? (
                 <div className="text-xs text-muted-foreground">
-                  {v.retention
-                    ? `${Math.round(v.retention.atHook)}% still watching at ${v.retention.hookSec}s`
-                    : ''}
-                  {v.retention && v.traffic ? ' · ' : ''}
-                  {topSource(v.traffic)}
+                  {[hookLabel(v), topSource(v.traffic)].filter(Boolean).join(' · ')}
                 </div>
               ) : null}
             </div>
-            <div className="shrink-0 text-right">
-              <div className="text-sm tabular-nums">{whole.format(Math.round(v.viewsPerDay))}</div>
-              <div className="text-[11px] text-muted-foreground">views/day</div>
+            <div
+              className="shrink-0 text-right"
+              title={`${whole.format(Math.round(v.viewsPerDay))} views a day since it went up`}
+            >
+              <div className="text-sm tabular-nums">{times(v.score)}</div>
+              <div className="text-[11px] text-muted-foreground">vs typical</div>
             </div>
           </li>
         ))}
       </ul>
     </section>
   )
+}
+
+/** "3.2×", "0.4×", "0.05×" (same as the report's summary). */
+function times(x: number): string {
+  if (x >= 10) return `${Math.round(x)}×`
+  return `${x >= 0.1 ? x.toFixed(1) : x.toFixed(2)}×`
+}
+
+/** " · 73% viewed", " · watched 1.2× through" (replays), or nothing when there are too few views. */
+function viewedLabel(v: InsightVideo): string {
+  const p = v.averageViewPercentage
+  if (p === null || v.views < MIN_RATED_VIEWS) return ''
+  return p > 100 ? ` · watched ${(p / 100).toFixed(1)}× through` : ` · ${Math.round(p)}% viewed`
+}
+
+/** "92% still watching at 3s"; replays can push it past 100%, which reads as an error. */
+function hookLabel(v: InsightVideo): string {
+  const r = v.retention
+  if (!r || v.views < MIN_RATED_VIEWS) return ''
+  return r.atHook >= 100
+    ? `100%+ still watching at ${r.hookSec}s (replays count)`
+    : `${Math.round(r.atHook)}% still watching at ${r.hookSec}s`
 }
 
 /** "Mostly the Shorts feed (82%)". */
@@ -189,7 +214,7 @@ function topSource(traffic: InsightVideo['traffic']): string {
 }
 
 function Breakdown({ breakdown }: { breakdown: InsightBreakdown }): React.JSX.Element {
-  const max = Math.max(...breakdown.rows.map((r) => r.medianViewsPerDay), 1)
+  const max = Math.max(...breakdown.rows.map((r) => r.relative), 1)
   return (
     <section className="rounded-xl border bg-card">
       <h3 className="border-b px-4 py-2.5 text-sm font-semibold">{breakdown.title}</h3>
@@ -219,7 +244,7 @@ function Breakdown({ breakdown }: { breakdown: InsightBreakdown }): React.JSX.El
                               ? 'bg-muted-foreground/60'
                               : 'bg-primary/40'
                         )}
-                        style={{ width: `${Math.max(2, (r.medianViewsPerDay / max) * 100)}%` }}
+                        style={{ width: `${Math.max(2, (r.relative / max) * 100)}%` }}
                       />
                     </div>
                     <span className="w-14 text-right text-xs tabular-nums">
@@ -249,30 +274,60 @@ function Report({ report }: { report: InsightsReport }): React.JSX.Element {
     )
   }
   const n = report.groupSize
+  const plural = report.format === 'shorts' ? 'Shorts' : 'videos'
+  const one = report.format === 'shorts' ? 'Short' : 'video'
+  const choices = report.differences.filter((f) => f.about === 'choice')
+  const results = report.differences.filter((f) => f.about === 'result')
   return (
     <div className="space-y-6">
+      <section className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <Lightbulb className="size-4 text-primary" aria-hidden />
+          In short
+        </h2>
+        <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm">
+          {report.summary.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </section>
       <p className="text-sm text-muted-foreground">
-        Your best {n} and worst {n} of {report.comparedVideos}{' '}
-        {report.format === 'shorts' ? 'Shorts' : 'videos'}, ranked by views per day since
-        publishing.
+        Your best {n} and worst {n} of {report.comparedVideos} {plural}. Each is ranked by its views
+        compared with your other {plural} of a similar age, so a new {one} doesn’t win just for
+        being new and an old one doesn’t lose for being old: 1.0× is typical, 2× is twice the views.
       </p>
       <Findings
-        title="What the best videos do differently"
-        findings={report.differences}
-        empty="Nothing measurable separates the two groups clearly. Copy for Claude to look at titles and topics."
+        title="What the best do differently: things you decide"
+        subtitle="Posting time, length, title, game, layout and the clip behind it."
+        findings={choices}
+        empty="Nothing you control clearly separates the two groups. Copy for Claude to look at titles and topics."
       />
+      {results.length > 0 ? (
+        <Findings
+          title="How viewers and YouTube responded"
+          subtitle={`Results, not settings: they show why the best did well. YouTube shows a ${one} to more people when its first viewers keep watching, so better retention and more views from the feed go together.`}
+          findings={results}
+          empty=""
+        />
+      ) : null}
       <div className="grid gap-6 md:grid-cols-2">
         <Findings
-          title="What your best videos have in common"
+          title="What your best have in common"
           findings={report.commonBest}
-          empty="No trait is shared by most of them."
+          empty="Nothing that most of them share and most of your worst don’t."
         />
         <Findings
-          title="What your worst videos have in common"
+          title="What your worst have in common"
           findings={report.commonWorst}
-          empty="No trait is shared by most of them."
+          empty="Nothing that most of them share and most of your best don’t."
         />
       </div>
+      {report.habits.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Both groups are mostly {report.habits.join(', ')}. That’s how you usually post, so it
+          doesn’t explain why some do better.
+        </p>
+      ) : null}
       <div className="grid gap-6 md:grid-cols-2">
         <VideoList title={`Best ${n}`} videos={report.best} />
         <VideoList title={`Worst ${n}`} videos={report.worst} />
@@ -282,10 +337,8 @@ function Report({ report }: { report: InsightsReport }): React.JSX.Element {
           <div>
             <h2 className="text-sm font-semibold">Across all {report.comparedVideos}</h2>
             <p className="text-xs text-muted-foreground">
-              Median views per day for each group of videos, compared with your typical{' '}
-              {report.format === 'shorts' ? 'Short' : 'video'} (
-              {whole.format(Math.round(report.medianViewsPerDay))} views/day = 1.0×). Greyed rows
-              have fewer than 3 videos.
+              How each group of {plural} does compared with a typical {one} of the same age (1.0×).
+              Greyed rows have fewer than 3 {plural}, so they could easily be chance.
             </p>
           </div>
           <div className="grid gap-6 md:grid-cols-2">
@@ -305,7 +358,8 @@ function Report({ report }: { report: InsightsReport }): React.JSX.Element {
       <p className="text-xs text-muted-foreground">
         Looked at your newest {report.scannedVideos} uploads. Private, unlisted and live videos and
         anything under 3 days old are left out. Retention and traffic sources are read for the best
-        and worst groups only. “Strong” means unlikely to be chance; “Possible” could still be
+        and worst groups only; % viewed, retention and likes per view only count videos with{' '}
+        {MIN_RATED_VIEWS}+ views. “Strong” means unlikely to be chance; “Possible” could still be
         chance. Updated {formatRelative(report.fetchedAt)}; uses about{' '}
         {Math.ceil(report.scannedVideos / 25) + 1} of your daily YouTube units (YouTube Analytics
         has its own quota).
