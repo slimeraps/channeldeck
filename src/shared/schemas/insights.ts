@@ -49,6 +49,9 @@ export const TRAFFIC_LABELS: Record<TrafficGroup, string> = {
   other: 'other places'
 }
 
+/** A video with fewer views than this was barely shown by YouTube (see `barelyShown`). */
+export const BARELY_SHOWN_VIEWS = 50
+
 export const insightRetentionSchema = z.object({
   /** Seconds the hook is measured at (3 for Shorts, 30 for videos). */
   hookSec: z.number(),
@@ -68,6 +71,11 @@ export const insightVideoSchema = z.object({
   durationSec: z.number(),
   views: z.number(),
   viewsPerDay: z.number(),
+  /**
+   * Views compared with a typical video of the same age on this channel (1 = typical, 3 = three
+   * times as many). What videos are ranked by, so older videos aren't punished for being old.
+   */
+  score: z.number(),
   /** 0–100, or null when YouTube Analytics has no number for it. */
   averageViewPercentage: z.number().nullable(),
   likes: z.number(),
@@ -98,10 +106,15 @@ export const insightVideoSchema = z.object({
 })
 export type InsightVideo = z.infer<typeof insightVideoSchema>
 
-export const INSIGHT_KINDS = ['common_best', 'common_worst', 'difference'] as const
+export const INSIGHT_KINDS = ['common_best', 'common_worst', 'difference', 'barely_shown'] as const
 
 export const insightFindingSchema = z.object({
   kind: z.enum(INSIGHT_KINDS),
+  /**
+   * choice = something you decide (time, length, title, game, layout, clip);
+   * result = how viewers and YouTube responded (retention, traffic, likes).
+   */
+  about: z.enum(['choice', 'result']),
   /** The finding, as a sentence. */
   text: z.string(),
   /** The numbers behind it (e.g. "Worst videos: 2 of 10"). */
@@ -122,7 +135,7 @@ export const insightBreakdownSchema = z.object({
       label: z.string(),
       count: z.number().int(),
       medianViewsPerDay: z.number(),
-      /** Median views per day ÷ the channel's median (1 = typical). */
+      /** Median score (views vs. a typical video of the same age; 1 = typical). */
       relative: z.number()
     })
   )
@@ -141,6 +154,21 @@ export const insightsReportSchema = z.object({
   groupSize: z.number().int(),
   /** Set when there aren't enough videos to compare. */
   notEnough: z.string().nullable(),
+  /** The report in a few plain sentences, most useful first. */
+  summary: z.array(z.string()),
+  /** Traits most of the best AND most of the worst share ("autoposts"): habits, not causes. */
+  habits: z.array(z.string()),
+  /**
+   * Videos with fewer than BARELY_SHOWN_VIEWS views compared with every other video on the
+   * things you decide (time, length, title, game, …): why some barely got shown. Null when
+   * either side has too few videos to compare.
+   */
+  barelyShown: z
+    .object({
+      count: z.number().int(),
+      findings: z.array(insightFindingSchema)
+    })
+    .nullable(),
   best: z.array(insightVideoSchema),
   worst: z.array(insightVideoSchema),
   commonBest: z.array(insightFindingSchema),

@@ -109,7 +109,7 @@ const TITLES = [
 
 /**
  * Made-up uploads for video insights: 40 videos, the evening ones with short titles doing
- * best, so the Insights tab has patterns to show.
+ * best and a few barely shown, so the Insights tab has patterns to show.
  */
 export function demoInsightsYouTube(channelId: string): YouTubeApi {
   const now = Date.now()
@@ -126,7 +126,11 @@ export function demoInsightsYouTube(channelId: string): YouTubeApi {
       durationSec: 20 + ((i * 7) % 40),
       tagCount: i % 5,
       thumbnailUrl: null,
-      views: Math.round((400 + ((i * 37) % 300)) * boost * (4 + i * 2)),
+      // A few morning uploads YouTube barely showed, so "Why … barely got shown" has data.
+      views:
+        i % 5 === 2 && !evening
+          ? 6 + (i % 30)
+          : Math.round((400 + ((i * 37) % 300)) * boost * (4 + i * 2)),
       likes: 30 * boost + i,
       comments: 4 * boost,
       privacyStatus: 'public',

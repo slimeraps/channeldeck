@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { isoDurationSeconds } from '../google/youtube'
 import {
+  ageCurve,
   analyzeVideos,
   breakdowns,
+  formatTimes,
+  fromTo,
   fisherExact,
   groupSizeFor,
   type InsightCandidate,
@@ -74,20 +77,20 @@ describe('isoDurationSeconds', () => {
 })
 
 describe('rankVideos', () => {
-  it('keeps one format, drops videos too new or outside the window, ranks by views per day', () => {
+  it('keeps one format, drops videos too new or outside the window, ranks by views for their age', () => {
     const videos = [
       video(1, { views: 1000 }), // 10 days old: 100/day
       video(2, { views: 300, publishedAt: new Date(NOW.getTime() - 2 * DAY).toISOString() }), // too new
-      video(3, { views: 5000, publishedAt: new Date(NOW.getTime() - 100 * DAY).toISOString() }), // 50/day, outside 90
+      video(3, { views: 5000, publishedAt: new Date(NOW.getTime() - 100 * DAY).toISOString() }), // outside 90
       video(4, { views: 3000 }), // 300/day
       video(5, { views: 9999, isShort: false })
     ]
     expect(rankVideos(videos, 'shorts', '90', NOW).map((v) => v.videoId)).toEqual(['v4', 'v1'])
-    expect(rankVideos(videos, 'shorts', 'all', NOW).map((v) => v.videoId)).toEqual([
-      'v4',
-      'v1',
-      'v3'
-    ])
+    // v3 gets only 50 views a day, but 5,000 views at 100 days beats 1,000 at 10 days on this
+    // channel's curve, so it isn't ranked last just for being old.
+    const all = rankVideos(videos, 'shorts', 'all', NOW)
+    expect(all.map((v) => v.videoId)).toEqual(['v4', 'v3', 'v1'])
+    expect(all[1]?.score).toBeCloseTo(1) // the middle video is typical
     expect(rankVideos(videos, 'videos', 'all', NOW).map((v) => v.videoId)).toEqual(['v5'])
     expect(rankVideos(videos, 'shorts', '90', NOW)[0]?.viewsPerDay).toBeCloseTo(300)
   })
@@ -132,15 +135,17 @@ describe('analyzeVideos', () => {
     expect(result.groupSize).toBe(6)
     expect(result.best.every((v) => v.title.startsWith('clutch'))).toBe(true)
     // Worst first in the worst group.
-    expect(result.worst[0]?.viewsPerDay).toBeLessThanOrEqual(result.worst[1]?.viewsPerDay ?? 0)
+    expect(result.worst[0]?.score).toBeLessThanOrEqual(result.worst[1]?.score ?? 0)
   })
 
   it('finds what the best share, in local time', () => {
     const texts = result.commonBest.map((f) => f.text)
     expect(texts).toContain('6 of 6 are posted in the evening (6 pm–12 am).')
     expect(texts).toContain('6 of 6 are Valorant clips.')
-    // Shared by both groups, so it's in common but not a difference.
-    expect(texts).toContain('6 of 6 are autoposts.')
+    // Shared by both groups: a habit, not something the best have in common.
+    expect(texts).not.toContain('6 of 6 are autoposts.')
+    expect(result.habits).toContain('autoposts')
+    expect(texts).toContain('Length: 30s.')
   })
 
   it('finds what the worst share', () => {
@@ -160,13 +165,26 @@ describe('analyzeVideos', () => {
     const evening = result.differences.find((f) => f.text.includes('evening'))
     expect(evening?.detail).toBe('Best: 6 of 6. Worst: 0 of 6.')
     expect(evening?.videoIds).toHaveLength(6)
+    expect(evening?.about).toBe('choice')
+    expect(result.differences.find((f) => f.text.includes('watching longer'))?.about).toBe('result')
+  })
+
+  it('sums the report up in plain sentences', () => {
+    expect(result.summary[0]).toMatch(
+      /^Your best 6 Shorts got \d+× the views of a typical Short the same age; your worst 6 got 1\.0×\.$/
+    )
+    expect(result.summary.at(-1)).toBe(
+      'Clearest difference you control: best videos are more often posted in the evening (6 pm–12 am).'
+    )
   })
 
   it('builds a prompt with both tables and escaped pipes', () => {
     expect(result.prompt).toContain('"Demo \\| Channel"')
-    expect(result.prompt).toContain('## Best 6 (highest views per day)')
-    expect(result.prompt).toContain('## Worst 6 (lowest views per day)')
-    expect(result.prompt).toContain('https://youtu.be/v0')
+    expect(result.prompt).toContain('## Best 6 (most views for their age)')
+    expect(result.prompt).toContain('## Worst 6 (fewest views for their age)')
+    expect(result.prompt).toContain('| Vs typical |')
+    expect(result.prompt).toMatch(/Both groups mostly: .*autoposts/)
+    expect(result.prompt).toContain('https://youtu.be/v9')
     expect(result.prompt).toContain('What my best videos do differently')
   })
 
@@ -232,7 +250,7 @@ describe('trafficShares', () => {
 })
 
 describe('breakdowns', () => {
-  it('gives median views per day by bucket, relative to the channel', () => {
+  it('gives median views per day and score by bucket', () => {
     const vids = rankVideos(
       [
         video(1, { durationSec: 10, views: 3000 }),
@@ -245,10 +263,16 @@ describe('breakdowns', () => {
       NOW
     )
     const byLength = breakdowns(vids, 'shorts', 'UTC').find((b) => b.key === 'length')
-    expect(byLength?.rows).toEqual([
-      { label: 'Under 15s', count: 2, medianViewsPerDay: 250, relative: 250 / 150 },
-      { label: '30–45s', count: 1, medianViewsPerDay: 50, relative: 50 / 150 },
-      { label: '45–60s', count: 1, medianViewsPerDay: 100, relative: 100 / 150 }
+    // Same age, so the score is just views against the median video.
+    expect(byLength?.rows.map((r) => [r.label, r.count, r.medianViewsPerDay])).toEqual([
+      ['Under 15s', 2, 250],
+      ['30–45s', 1, 50],
+      ['45–60s', 1, 100]
+    ])
+    expect(byLength?.rows.map((r) => r.relative)).toEqual([
+      expect.closeTo(2501 / 1501, 6),
+      expect.closeTo(501 / 1501, 6),
+      expect.closeTo(1001 / 1501, 6)
     ])
     // Every video was posted the same way, so there's nothing to break down by source.
     expect(breakdowns(vids, 'shorts', 'UTC').some((b) => b.key === 'source')).toBe(false)
@@ -292,6 +316,20 @@ describe('retention, traffic and clip findings', () => {
     expect(texts).toContain('Best videos get swiped away less (more engaged views per play).')
     expect(texts).toContain('Best videos get more of their views from the Shorts feed.')
     expect(texts).toContain('Best videos get less of their views from your channel page.')
+    expect(
+      result.differences
+        .filter((f) => f.text.includes('views from'))
+        .every((f) => f.about === 'result')
+    ).toBe(true)
+  })
+
+  it('says when YouTube barely showed the worst ones', () => {
+    expect(result.summary).toContain(
+      'YouTube barely showed your worst Shorts in the Shorts feed: typically 30% of their views came ' +
+        'from there, against 90% for your best. More of their views came from Home, subscriptions and ' +
+        'notifications instead. The feed shows a Short to more people when the first viewers keep ' +
+        'watching, so the first seconds matter most.'
+    )
   })
 
   it('compares the Twitch clips behind the videos', () => {
@@ -305,5 +343,109 @@ describe('retention, traffic and clip findings', () => {
     expect(result.prompt).toContain('the Shorts feed 90%')
     expect(result.prompt).toContain('Stayed (not swiped)')
     expect(result.prompt).toContain('## Breakdowns over all compared videos')
+  })
+})
+
+describe('ageCurve', () => {
+  it('fits how views grow with age, between flat and steady', () => {
+    // Views stop growing after the first days: rank by total views.
+    expect(
+      ageCurve([
+        { ageDays: 5, views: 999 },
+        { ageDays: 50, views: 999 }
+      ]).slope
+    ).toBe(0)
+    // Views grow with age at a steady rate: rank by views per day.
+    expect(
+      ageCurve([
+        { ageDays: 10, views: 9999 },
+        { ageDays: 100, views: 99_999 }
+      ]).slope
+    ).toBeCloseTo(1, 3)
+    // Older videos with fewer views can't make the slope negative.
+    expect(
+      ageCurve([
+        { ageDays: 5, views: 5000 },
+        { ageDays: 50, views: 50 }
+      ]).slope
+    ).toBe(0)
+    expect(ageCurve([])).toEqual({ intercept: 0, slope: 0 })
+  })
+
+  it('formats ranges without repeating the unit', () => {
+    expect(fromTo('37 characters', '87 characters')).toBe('37 to 87 characters')
+    expect(fromTo('24s', '31s')).toBe('24 to 31s')
+    expect(fromTo('0:45', '1:10')).toBe('0:45 to 1:10')
+    expect(fromTo('45s', '1:10')).toBe('45s to 1:10')
+  })
+
+  it('formats scores', () => {
+    expect(formatTimes(12.4)).toBe('12×')
+    expect(formatTimes(2.04)).toBe('2.0×')
+    expect(formatTimes(0.44)).toBe('0.4×')
+    expect(formatTimes(0.044)).toBe('0.04×')
+    expect(formatTimes(0.004)).toBe('under 0.01×')
+  })
+})
+
+describe('barely shown videos', () => {
+  // 10 Shorts went up in the morning and got a dozen views, mostly fans who watched to the end;
+  // the other 20 went up in the evening and got hundreds.
+  const videos = Array.from({ length: 30 }, (_, i) => {
+    const low = i < 10
+    const day = new Date(NOW.getTime() - (5 + i) * DAY)
+    day.setUTCHours(low ? 9 : 20, 0, 0, 0)
+    return video(i, {
+      publishedAt: day.toISOString(),
+      views: low ? 3 + i : 400 + i * 10,
+      averageViewPercentage: low ? 115 : 60
+    })
+  })
+  const result = analyzeVideos({
+    videos,
+    format: 'shorts',
+    window: 'all',
+    now: NOW,
+    zone: 'UTC',
+    channelTitle: 'Demo',
+    scannedVideos: 30
+  })
+
+  it('stay in the comparison, rates included', () => {
+    expect(result.worst.every((v) => v.views < 50)).toBe(true)
+    expect(result.differences.map((f) => f.text)).toContain('Best videos lose viewers sooner.')
+    expect(result.prompt).toContain('115%')
+  })
+
+  it('are compared with the rest on the things you decide', () => {
+    expect(result.barelyShown?.count).toBe(10)
+    expect(result.barelyShown?.findings.map((f) => f.text)).toContain(
+      'Barely shown Shorts are more often posted in the morning (6 am–12 pm).'
+    )
+    expect(result.barelyShown?.findings.every((f) => f.about === 'choice')).toBe(true)
+    expect(result.barelyShown?.findings[0]?.detail).toMatch(
+      /^Barely shown: \d+ of 10\. The rest: \d+ of 20\.$/
+    )
+    expect(result.summary).toContain(
+      '10 of your 30 Shorts got fewer than 50 views: YouTube barely showed them. Clearest ' +
+        'difference from the rest: barely shown Shorts are more often posted in the morning (6 am–12 pm).'
+    )
+    expect(result.prompt).toContain('Barely shown (10 with under 50 views) vs. all the rest')
+  })
+
+  it('need a few on each side', () => {
+    const few = analyzeVideos({
+      videos: videos.slice(7),
+      format: 'shorts',
+      window: 'all',
+      now: NOW,
+      zone: 'UTC',
+      channelTitle: 'Demo',
+      scannedVideos: 23
+    })
+    expect(few.barelyShown).toBeNull()
+    expect(few.summary).toContain(
+      '3 of your 23 Shorts got fewer than 50 views: YouTube barely showed them.'
+    )
   })
 })
