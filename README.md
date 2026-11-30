@@ -11,7 +11,7 @@ Scheduling uses YouTube's own scheduled publishing: videos upload as private wit
 
 Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to YouTube and Twitch with your own Google Cloud project and Twitch app. Sign-in tokens are encrypted with the macOS Keychain and never leave the machine.
 
-> **Status:** version 2.3.2. Every feature below is built; see the [changelog](#changelog) at the bottom.
+> **Status:** version 2.4.0. Every feature below is built; see the [changelog](#changelog) at the bottom.
 
 ---
 
@@ -246,7 +246,7 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
 
-### Unreleased
+### 2.4.0 (2026-11-30)
 
 - **Early views (2026-11-30):** a background job saves each new public upload's views at 1 h, 3 h, 6 h, 12 h, 24 h, 2 days and 7 days after it goes public, on every connected channel (uploads made outside ChannelDeck too). The Queue's new **First days** box (and each uploaded post's row) compares the latest one with the middle of your last 30 uploads of the same kind (Shorts or videos) at the same point: **Taking off** at 2× or more, **Slow start** under 40%, otherwise **Typical**; it shows just the view count until 5 earlier uploads have that milestone. A milestone missed while the Mac was asleep is skipped, not saved late. Every 30 minutes it reads each channel's newest 50 uploads (1 unit) and, only when one is new or has a milestone due, their statistics (1 unit per 50): about 50–60 units a day per channel. Saved in a new `video_snapshots` table (migration `0014_video_snapshots`), not in backups.
 - **Insights make more sense (2026-11-30):**
