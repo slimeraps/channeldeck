@@ -83,6 +83,7 @@ Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to Y
 - ✅ Views per day chart (hover a day for its numbers) and the top 10 videos, marked when ChannelDeck posted them
 - ✅ Uses the YouTube Analytics API, which has its own quota, so it doesn't use your 10,000 daily units
 - ✅ **Insights** tab: your best and worst Shorts or videos (by views compared with your other uploads of the same age) compared trait by trait. It opens with an **In short** summary in plain sentences, then what the best do differently, split into **things you decide** and **how viewers and YouTube responded**, what each group has in common (habits both groups share are listed apart), and **why some barely got shown** (under 50 views vs. all the rest), each marked Strong or Possible. Traits include posting day and time, length, title shape, game, layout, captions, the Twitch clip behind it (its views, how old it was, who clipped it), **hook retention** (still watching at 3 s for Shorts, 30 s for videos, plus halfway and the end), **swiped away vs. stayed** (Shorts), **traffic sources** (Shorts feed, browse, suggested, search, channel page, outside YouTube) and engagement
+- ✅ **When you post**: a weekday × 3-hour heatmap of how uploads did against a typical one of the same age (blue below, pink above; outlined when a square has fewer than 3), with an **All** row pooling each window over the week, the best windows so far, and dots and a line for each autopost rule's posting windows
 - ✅ **Breakdowns** over every compared video: how each posting day, time, length, title length, game and way of posting does against a typical upload of the same age
 - ✅ **Copy for Claude**: copies the best and worst videos with instructions, to paste into claude.ai for a deeper read of titles and topics (no API key; nothing is sent by the app)
 
@@ -245,6 +246,10 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 ## Changelog
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
+
+### Unreleased
+
+- **When you post (2026-11-30):** a posting-time heatmap on the Insights tab: weekdays × 3-hour windows in your Mac's time zone, each square showing the median age-fair score of the uploads posted then and how many there were. Squares with fewer than 3 are outlined, not colored. An **All** row pools each window over the week, so a channel with few uploads still shows a pattern. Below it: the best windows so far (3+ uploads, above typical) and, for each enabled autopost rule on the channel and format, how its posting windows have done (its slots are marked with a dot). The In short summary names the best window when it's 1.5× or more, and a rule whose windows do half as well or worse. Copy for Claude lists every window used. Colors: a diverging blue/gray/pink scale checked against the dark card (each arm monotone and visible; white text ≥ 4.5:1).
 
 ### 2.4.0 (2026-11-30)
 

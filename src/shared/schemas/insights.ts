@@ -142,6 +142,51 @@ export const insightBreakdownSchema = z.object({
 })
 export type InsightBreakdown = z.infer<typeof insightBreakdownSchema>
 
+/** Posting-time grid: 3-hour blocks from midnight, in the Mac's time zone. */
+export const HEATMAP_BLOCK_HOURS = 3
+export const HEATMAP_BLOCK_LABELS = [
+  '12–3 am',
+  '3–6 am',
+  '6–9 am',
+  '9 am–12 pm',
+  '12–3 pm',
+  '3–6 pm',
+  '6–9 pm',
+  '9 pm–12 am'
+] as const
+/** A cell needs this many videos before its number means much. */
+export const HEATMAP_MIN_COUNT = 3
+
+export const heatCellSchema = z.object({
+  /** ISO weekday, 1 = Monday … 7 = Sunday; 0 = every day pooled ("any day"). */
+  weekday: z.number().int(),
+  /** 0–7: which 3-hour block of the day. */
+  block: z.number().int(),
+  count: z.number().int(),
+  /** Median score of the videos posted then (1 = typical), or null with none. */
+  score: z.number().nullable()
+})
+export type HeatCell = z.infer<typeof heatCellSchema>
+
+export const insightHeatmapSchema = z.object({
+  /** 8 × 8 cells: "any day" (weekday 0), then Monday … Sunday; midnight first. */
+  cells: z.array(heatCellSchema),
+  /** Windows with at least HEATMAP_MIN_COUNT videos that beat typical, best first (up to 3). */
+  best: z.array(heatCellSchema),
+  /** Enabled autopost rules for this channel and format, and how their posting windows did. */
+  rules: z.array(
+    z.object({
+      name: z.string(),
+      /** Cells the rule posts in (weekday + block). */
+      cells: z.array(z.object({ weekday: z.number().int(), block: z.number().int() })),
+      /** Videos posted in those windows and their median score (null with none). */
+      count: z.number().int(),
+      score: z.number().nullable()
+    })
+  )
+})
+export type InsightHeatmap = z.infer<typeof insightHeatmapSchema>
+
 export const insightsReportSchema = z.object({
   accountId: z.number().int(),
   format: z.enum(INSIGHT_FORMATS),
@@ -174,6 +219,8 @@ export const insightsReportSchema = z.object({
   commonBest: z.array(insightFindingSchema),
   commonWorst: z.array(insightFindingSchema),
   differences: z.array(insightFindingSchema),
+  /** Day × time-of-day grid over every compared video (null when there aren't enough). */
+  heatmap: insightHeatmapSchema.nullable(),
   /** Median views per day by posting day, time, length, … over every compared video. */
   breakdowns: z.array(insightBreakdownSchema),
   /** Median views per day of every compared video. */

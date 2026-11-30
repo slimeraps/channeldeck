@@ -453,7 +453,17 @@ export function createInsightsService(deps: InsightsDeps) {
               zone: zone(),
               channelTitle: account.channelTitle,
               scannedVideos: all.length,
-              notes: [...notes]
+              notes: [...notes],
+              // Autopost slots use the Mac's zone too, so they line up with the heatmap.
+              rules: repos.autopostRules
+                .list()
+                .filter(
+                  (r) =>
+                    r.enabled &&
+                    r.youtubeAccountId === account.id &&
+                    (r.format === 'short') === (format === 'shorts')
+                )
+                .map((r) => ({ name: r.name, slots: r.slotsJson, weekdays: r.weekdaysJson }))
             }),
             fetchedAt: now.toISOString()
           } satisfies InsightsReport
