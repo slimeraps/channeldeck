@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { earlyViewsSchema } from './earlyViews'
 import { editSpecSchema } from './edit'
 import {
   LAYOUT_KINDS,
@@ -285,6 +286,8 @@ export const postListItemSchema = z.object({
   ruleName: z.string().nullable(),
   /** Converted to vertical before upload. */
   needsRender: z.boolean(),
+  /** Views in its first days against the channel's earlier uploads (null until the first save). */
+  earlyViews: earlyViewsSchema.nullable(),
   createdAt: z.string(),
   updatedAt: z.string()
 })

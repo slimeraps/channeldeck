@@ -380,6 +380,37 @@ export const postSteps = sqliteTable(
 // Bookkeeping
 // ---------------------------------------------------------------------------------------
 
+/**
+ * Early views: a new upload's view count at fixed points after it went public (1 h, 3 h, …,
+ * 7 days; EARLY_MILESTONES), for every public upload on a connected channel, not only
+ * ChannelDeck's. One row per video and milestone; a milestone missed while the Mac was off
+ * is skipped rather than recorded late.
+ */
+export const videoSnapshots = sqliteTable(
+  'video_snapshots',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    accountId: integer('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    youtubeVideoId: text('youtube_video_id').notNull(),
+    /** When it went public (YouTube's publishedAt, or the post's later publish time). */
+    publishedAtUtc: text('published_at_utc').notNull(),
+    isShort: integer('is_short', { mode: 'boolean' }).notNull(),
+    milestoneHours: integer('milestone_hours').notNull(),
+    takenAtUtc: text('taken_at_utc').notNull(),
+    /** Hours since publishedAtUtc when it was taken (a little past the milestone). */
+    ageHours: real('age_hours').notNull(),
+    views: integer('views').notNull(),
+    likes: integer('likes').notNull(),
+    comments: integer('comments').notNull()
+  },
+  (t) => [
+    uniqueIndex('video_snapshots_video_milestone_uq').on(t.youtubeVideoId, t.milestoneHours),
+    index('video_snapshots_peers_idx').on(t.accountId, t.isShort, t.milestoneHours)
+  ]
+)
+
 export const quotaUsage = sqliteTable(
   'quota_usage',
   {

@@ -584,6 +584,8 @@ export function createYouTubeAccountsService(deps: YouTubeAccountsDeps) {
       authClients.delete(account.id)
       playlistCache.delete(account.id)
 
+      // Early view counts go with the channel, even when its posts are kept for history.
+      repos.videoSnapshots.deleteForAccount(account.id)
       const stillReferenced = repos.posts.list({ accountId: account.id }).length > 0
       if (stillReferenced) repos.accounts.archive(account.id)
       else repos.accounts.remove(account.id)

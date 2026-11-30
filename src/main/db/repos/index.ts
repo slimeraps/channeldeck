@@ -19,6 +19,7 @@ import { createPostsRepo } from './posts'
 import { createQuotaRepo } from './quota'
 import { createSettingsStore, type SettingsWarning } from './settings'
 import { createTwitchAccountsRepo } from './twitchAccounts'
+import { createVideoSnapshotsRepo } from './videoSnapshots'
 
 export interface RepoOptions {
   defaults: Settings
@@ -46,6 +47,7 @@ export function createRepos(
     postSteps: createPostStepsRepo(db, clock),
     quota: createQuotaRepo(db, clock),
     eventLog: createEventLogRepo(db, clock),
+    videoSnapshots: createVideoSnapshotsRepo(db),
     settings: createSettingsStore(db, defaults, clock, onSettingsWarning)
   }
 }

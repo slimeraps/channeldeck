@@ -569,6 +569,62 @@ export async function seedDemoData(dir: string, repos: Repos): Promise<void> {
   }
   post(partner.id, 'Archive upload that is waiting for a reconnect', 3 * DAY, [])
 
+  // Early views: earlier uploads to compare with, and three posts in their first days.
+  const published: Path = [...upload, 'mark_scheduled', 'mark_published']
+  const snap = (
+    accountId: number,
+    id: string,
+    ageMs: number,
+    m: number,
+    views: number,
+    short: boolean
+  ) =>
+    repos.videoSnapshots.record({
+      accountId,
+      youtubeVideoId: id,
+      publishedAtUtc: iso(-ageMs),
+      isShort: short,
+      milestoneHours: m,
+      takenAtUtc: iso(-ageMs + m * 3600_000),
+      ageHours: m,
+      views,
+      likes: Math.round(views / 25),
+      comments: Math.round(views / 200)
+    })
+  for (let i = 0; i < 8; i++) {
+    for (const [m, views] of [
+      [3, 180],
+      [24, 900]
+    ] as const) {
+      snap(shorts.id, `demo-peer-short-${i}`, (10 + i) * DAY, m, views + i * 20, true)
+      snap(main.id, `demo-peer-video-${i}`, (10 + i) * DAY, m, Math.round(views / 3) + i * 5, false)
+    }
+  }
+  const early = [
+    {
+      account: shorts.id,
+      title: 'he really tried to 1v3 with a pistol #shorts',
+      ageH: 26,
+      m: 24,
+      views: 2600,
+      short: true
+    },
+    {
+      account: shorts.id,
+      title: 'warmup lobby chaos #shorts',
+      ageH: 4,
+      m: 3,
+      views: 41,
+      short: true
+    },
+    { account: main.id, title: 'MW4 Day 9', ageH: 13, m: 12, views: 210, short: false }
+  ]
+  for (const e of early) {
+    const row = post(e.account, e.title, -e.ageH * 3600_000, published, { isShort: e.short })
+    const videoId = row ? repos.posts.get(row.id)?.youtubeVideoId : null
+    if (videoId) snap(e.account, videoId, e.ageH * 3600_000, e.m, e.views, e.short)
+  }
+
   const day = quotaDayFor(new Date())
   for (let i = 0; i < 7; i++)
     repos.quota.record({ quotaDay: day, bucket: 'upload', method: 'videos.insert', cost: 1 })

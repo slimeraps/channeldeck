@@ -21,7 +21,8 @@ const EXPECTED_TABLES = [
   'series',
   'settings',
   'templates',
-  'twitch_accounts'
+  'twitch_accounts',
+  'video_snapshots'
 ]
 
 const dirs: string[] = []
