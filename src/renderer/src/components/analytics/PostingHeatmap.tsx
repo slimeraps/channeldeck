@@ -198,8 +198,8 @@ export function PostingHeatmap({
                 .join(' · ')
             : `none yet. No window with ${HEATMAP_MIN_COUNT} or more ${plural} beats a typical ${one}.`}
         </li>
-        {heat.rules.map((r) => (
-          <li key={r.name}>
+        {heat.rules.map((r, i) => (
+          <li key={`${i}-${r.name}`}>
             <span className="text-muted-foreground">Autopost “{r.name}”: </span>
             {r.score === null
               ? `nothing posted in its windows yet, so there's nothing to compare.`
