@@ -11,7 +11,7 @@ Scheduling uses YouTube's own scheduled publishing: videos upload as private wit
 
 Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to YouTube and Twitch with your own Google Cloud project and Twitch app. Sign-in tokens are encrypted with the macOS Keychain and never leave the machine.
 
-> **Status:** version 2.4.0. Every feature below is built; see the [changelog](#changelog) at the bottom.
+> **Status:** version 2.5.0. Every feature below is built; see the [changelog](#changelog) at the bottom.
 
 ---
 
@@ -247,7 +247,7 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
 
-### Unreleased
+### 2.5.0 (2026-12-01)
 
 - **When you post (2026-11-30):** a posting-time heatmap on the Insights tab: weekdays × 3-hour windows in your Mac's time zone, each square showing the median age-fair score of the uploads posted then and how many there were. Squares with fewer than 3 are outlined, not colored. An **All** row pools each window over the week, so a channel with few uploads still shows a pattern. Below it: the best windows so far (3+ uploads, above typical) and, for each enabled autopost rule on the channel and format, how its posting windows have done (its slots are marked with a dot). The In short summary names the best window when it's 1.5× or more, and a rule whose windows do half as well or worse. Copy for Claude lists every window used. Colors: a diverging blue/gray/pink scale checked against the dark card (each arm monotone and visible; white text ≥ 4.5:1).
 
