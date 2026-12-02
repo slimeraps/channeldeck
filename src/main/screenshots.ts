@@ -779,7 +779,18 @@ export async function captureScreens(
   }
 
   await go('Analytics')
-  if (await click('Insights')) await tall('data-insights')
+  if (await click('Insights')) {
+    await tall('data-insights')
+    // The posting-time heatmap on its own.
+    if (
+      await js<boolean>(
+        `(() => { const el = document.querySelector('[data-heatmap]'); el?.scrollIntoView({ block: 'start' }); return !!el })()`
+      )
+    ) {
+      await settle(400)
+      await shot('data-insights-heatmap')
+    }
+  }
 
   await go('Queue')
   emitToRenderer('ui:newPost', undefined)

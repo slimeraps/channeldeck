@@ -449,3 +449,84 @@ describe('barely shown videos', () => {
     )
   })
 })
+
+describe('posting-time heatmap', () => {
+  // NOW is a Saturday. 9 Shorts went up on Saturdays at 7 pm and did well; 12 went up on
+  // Tuesdays at 10 am, when an autopost rule posts, and did badly.
+  const videos = [
+    ...Array.from({ length: 9 }, (_, i) =>
+      video(i, {
+        publishedAt: new Date(Date.UTC(2026, 10, 21 - 7 * i, 19)).toISOString(),
+        views: 5000 + i * 300
+      })
+    ),
+    ...Array.from({ length: 12 }, (_, i) =>
+      video(100 + i, {
+        publishedAt: new Date(Date.UTC(2026, 10, 24 - 7 * i, 10)).toISOString(),
+        views: 300 + i * 20
+      })
+    )
+  ]
+  const result = analyzeVideos({
+    videos,
+    format: 'shorts',
+    window: 'all',
+    now: NOW,
+    zone: 'UTC',
+    channelTitle: 'Demo',
+    scannedVideos: 21,
+    rules: [{ name: 'Daily', slots: ['10:30', 'bad'], weekdays: [2] }]
+  })
+  const heat = result.heatmap
+
+  it('scores each weekday and 3-hour window', () => {
+    expect(heat?.cells).toHaveLength(64)
+    const saturdayEvening = heat?.cells.find((c) => c.weekday === 6 && c.block === 6)
+    const tuesdayMorning = heat?.cells.find((c) => c.weekday === 2 && c.block === 3)
+    expect(saturdayEvening?.count).toBe(9)
+    expect(tuesdayMorning?.count).toBe(12)
+    expect(saturdayEvening?.score).toBeGreaterThan(1.5)
+    expect(tuesdayMorning?.score).toBeLessThan(1)
+    expect(heat?.cells.filter((c) => c.count === 0).every((c) => c.score === null)).toBe(true)
+    // Tuesday mornings don't beat typical, so they aren't a "best" window; the evening pooled
+    // over every day is the same 9 Shorts as Saturday evening, so it ties and comes second.
+    expect(heat?.best.map((c) => [c.weekday, c.block])).toEqual([
+      [6, 6],
+      [0, 6]
+    ])
+    expect(heat?.cells.find((c) => c.weekday === 0 && c.block === 3)?.count).toBe(12)
+  })
+
+  it('shows how an autopost rule’s windows have done', () => {
+    expect(heat?.rules).toEqual([
+      {
+        name: 'Daily',
+        cells: [{ weekday: 2, block: 3 }],
+        count: 12,
+        score: heat?.cells.find((c) => c.weekday === 2 && c.block === 3)?.score
+      }
+    ])
+    expect(result.summary).toContainEqual(
+      expect.stringMatching(
+        /^Best posting window so far: Saturday 6–9 pm, [\d.]+× typical over 9 Shorts\. Your autopost rule "Daily" posts in windows that have done 0\.\d+×\.$/
+      )
+    )
+    expect(result.prompt).toContain('## Posting windows')
+    expect(result.prompt).toMatch(/- Saturday 6–9 pm: [\d.]+× \(9\)/)
+    expect(result.prompt).toContain('Autopost rule "Daily" (posts in 1 of these windows each week)')
+  })
+
+  it('says nothing about windows with too few videos', () => {
+    const few = analyzeVideos({
+      videos: videos.slice(7),
+      format: 'shorts',
+      window: 'all',
+      now: NOW,
+      zone: 'UTC',
+      channelTitle: 'Demo',
+      scannedVideos: 14
+    })
+    expect(few.heatmap?.best.every((c) => c.count >= 3)).toBe(true)
+    expect(few.summary.some((l) => l.startsWith('Best posting window'))).toBe(false)
+  })
+})

@@ -1,6 +1,11 @@
 import { DateTime } from 'luxon'
 import {
+  HEATMAP_BLOCK_HOURS,
+  HEATMAP_BLOCK_LABELS,
+  HEATMAP_MIN_COUNT,
+  type HeatCell,
   type InsightBreakdown,
+  type InsightHeatmap,
   type InsightFinding,
   type InsightFormat,
   type InsightRetention,
@@ -51,6 +56,15 @@ export interface AnalyzeArgs {
   scannedVideos: number
   /** Things the service couldn't read, passed through to the report. */
   notes?: string[]
+  /** Enabled autopost rules for this channel and format (slot times in `zone`). */
+  rules?: readonly RuleSlots[]
+}
+
+/** An autopost rule's posting times: "HH:mm" slots on ISO weekdays (1 = Monday). */
+export interface RuleSlots {
+  name: string
+  slots: readonly string[]
+  weekdays: readonly number[]
 }
 
 export type InsightsAnalysis = Omit<InsightsReport, 'accountId' | 'fetchedAt'>
@@ -1048,6 +1062,83 @@ export function barelyShownFindings(
 }
 
 // ---------------------------------------------------------------------------------------
+// Posting-time heatmap
+// ---------------------------------------------------------------------------------------
+
+function blockOfHour(hour: number): number {
+  return Math.floor(hour / HEATMAP_BLOCK_HOURS)
+}
+
+/** "Saturday 6–9 pm". */
+export function windowLabel(weekday: number, block: number): string {
+  const day = weekday === 0 ? 'Any day' : (WEEKDAYS[weekday - 1] ?? '?')
+  return `${day} ${HEATMAP_BLOCK_LABELS[block] ?? '?'}`
+}
+
+/**
+ * Median score by weekday and 3-hour block over every compared video, the best windows that
+ * have enough videos, and how each autopost rule's posting windows have done.
+ */
+export function heatmap(
+  ranked: readonly InsightVideo[],
+  zone: string,
+  rules: readonly RuleSlots[] = []
+): InsightHeatmap {
+  const byCell = new Map<string, number[]>()
+  const keyOf = (weekday: number, block: number) => `${weekday}:${block}`
+  const add = (key: string, score: number) => byCell.set(key, [...(byCell.get(key) ?? []), score])
+  for (const v of ranked) {
+    const t = localTime(v, zone)
+    add(keyOf(t.weekday, blockOfHour(t.hour)), v.score)
+    // Weekday 0: the same window pooled over every day, for channels with few uploads per square.
+    add(keyOf(0, blockOfHour(t.hour)), v.score)
+  }
+  const cells: HeatCell[] = []
+  for (let weekday = 0; weekday <= 7; weekday++) {
+    for (let block = 0; block < HEATMAP_BLOCK_LABELS.length; block++) {
+      const scores = byCell.get(keyOf(weekday, block)) ?? []
+      cells.push({
+        weekday,
+        block,
+        count: scores.length,
+        score: scores.length > 0 ? median(scores) : null
+      })
+    }
+  }
+  // Only windows that beat a typical upload count as "best".
+  const best = cells
+    .filter((c) => c.count >= HEATMAP_MIN_COUNT && (c.score ?? 0) > 1)
+    .sort(
+      (a, b) =>
+        (b.score ?? 0) - (a.score ?? 0) ||
+        b.count - a.count ||
+        Number(a.weekday === 0) - Number(b.weekday === 0)
+    )
+    .slice(0, 3)
+  return {
+    cells,
+    best,
+    rules: rules.map((rule) => {
+      const ruleCells = new Map<string, { weekday: number; block: number }>()
+      for (const weekday of rule.weekdays) {
+        for (const slot of rule.slots) {
+          const hour = Number(slot.split(':')[0])
+          if (!Number.isInteger(hour) || hour < 0 || hour > 23) continue
+          ruleCells.set(keyOf(weekday, blockOfHour(hour)), { weekday, block: blockOfHour(hour) })
+        }
+      }
+      const scores = [...ruleCells.keys()].flatMap((key) => byCell.get(key) ?? [])
+      return {
+        name: rule.name,
+        cells: [...ruleCells.values()],
+        count: scores.length,
+        score: scores.length > 0 ? median(scores) : null
+      }
+    })
+  }
+}
+
+// ---------------------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------------------
 
@@ -1087,7 +1178,8 @@ export function summarize(
   best: readonly InsightVideo[],
   worst: readonly InsightVideo[],
   differences: readonly InsightFinding[],
-  barelyShown: InsightsReport['barelyShown']
+  barelyShown: InsightsReport['barelyShown'],
+  heat: InsightHeatmap | null = null
 ): string[] {
   const shorts = format === 'shorts'
   const plural = shorts ? 'Shorts' : 'videos'
@@ -1137,6 +1229,21 @@ export function summarize(
   }
 
   const choice = differences.find((f) => f.about === 'choice')
+  const top = heat?.best[0]
+  if (top?.score && top.score >= 1.5) {
+    // A rule whose windows do half as well as the best one or worse.
+    const slow = heat?.rules.find(
+      (r) => r.count >= HEATMAP_MIN_COUNT && r.score !== null && (top.score ?? 0) >= 2 * r.score
+    )
+    lines.push(
+      `Best posting window so far: ${windowLabel(top.weekday, top.block).replace(/^Any day/, 'any day')}, ` +
+        `${formatTimes(top.score)} typical over ${top.count} ${plural}.` +
+        (slow?.score
+          ? ` Your autopost rule "${slow.name}" posts in windows that have done ${formatTimes(slow.score)}.`
+          : '')
+    )
+  }
+
   if (choice) {
     const sentence = choice.text.replace(/\.$/, '')
     lines.push(
@@ -1185,6 +1292,7 @@ export function analyzeVideos(args: AnalyzeArgs): InsightsAnalysis {
       commonWorst: [],
       differences: [],
       breakdowns: [],
+      heatmap: null,
       prompt: ''
     }
   }
@@ -1193,11 +1301,12 @@ export function analyzeVideos(args: AnalyzeArgs): InsightsAnalysis {
   const worst = ranked.slice(-size).reverse()
   const differences = differenceFindings(best, worst, args.zone, traits)
   const barelyShown = barelyShownFindings(ranked, args.format, args.zone, traits)
+  const heat = heatmap(ranked, args.zone, args.rules)
   const analysis: InsightsAnalysis = {
     ...base,
     groupSize: size,
     notEnough: null,
-    summary: summarize(args.format, ranked, best, worst, differences, barelyShown),
+    summary: summarize(args.format, ranked, best, worst, differences, barelyShown, heat),
     habits: habitsOf(best, worst, args.zone, traits),
     barelyShown,
     best,
@@ -1206,6 +1315,7 @@ export function analyzeVideos(args: AnalyzeArgs): InsightsAnalysis {
     commonWorst: commonFindings('common_worst', worst, best, args.zone, traits),
     differences,
     breakdowns: breakdowns(ranked, args.format, args.zone),
+    heatmap: heat,
     prompt: ''
   }
   return { ...analysis, prompt: claudePrompt(analysis, args.channelTitle, args.zone) }
@@ -1301,6 +1411,25 @@ function findingLines(findings: readonly InsightFinding[]): string {
   return findings.map((f) => `- ${f.text} ${f.detail}`).join('\n')
 }
 
+/** Posting windows for Copy for Claude: every window used, plus the autopost rules' windows. */
+function heatmapLines(heat: InsightHeatmap): string {
+  const used = heat.cells.filter((c) => c.count > 0)
+  return [
+    '## Posting windows (weekday × 3-hour block, my time zone; score vs. typical, video count)',
+    '',
+    ...used.map(
+      (c) => `- ${windowLabel(c.weekday, c.block)}: ${formatTimes(c.score ?? 0)} (${c.count})`
+    ),
+    ...heat.rules.map(
+      (r) =>
+        `- Autopost rule "${cell(r.name)}" (posts in ${r.cells.length} of these windows each week): ` +
+        (r.score === null
+          ? 'no videos in those windows yet'
+          : `${formatTimes(r.score)} over ${r.count}`)
+    )
+  ].join('\n')
+}
+
 function breakdownLines(items: readonly InsightBreakdown[]): string {
   return items
     .map((b) =>
@@ -1357,6 +1486,7 @@ export function claudePrompt(
       'replays can push it over 100%). "Stayed" is engaged views ÷ views: plays that weren\'t ' +
       'swiped away right away.',
     '',
+    ...(analysis.heatmap ? [heatmapLines(analysis.heatmap), ''] : []),
     '## Breakdowns over all compared videos',
     '',
     breakdownLines(analysis.breakdowns),

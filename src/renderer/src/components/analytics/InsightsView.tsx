@@ -13,6 +13,7 @@ import {
   TRAFFIC_LABELS,
   type TrafficGroup
 } from '@shared/schemas/insights'
+import { PostingHeatmap } from '@renderer/components/analytics/PostingHeatmap'
 import { Alert, AlertDescription } from '@renderer/components/ui/alert'
 import { Button } from '@renderer/components/ui/button'
 import {
@@ -341,6 +342,7 @@ function Report({ report }: { report: InsightsReport }): React.JSX.Element {
         <VideoList title={`Best ${n}`} videos={report.best} />
         <VideoList title={`Worst ${n}`} videos={report.worst} />
       </div>
+      {report.heatmap ? <PostingHeatmap heat={report.heatmap} plural={plural} one={one} /> : null}
       {report.breakdowns.length > 0 ? (
         <div className="space-y-3">
           <div>
