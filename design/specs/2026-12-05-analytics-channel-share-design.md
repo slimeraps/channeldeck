@@ -33,6 +33,7 @@ On Analytics → Overview with **All channels** selected, the Views tile shows o
 **Data (main).** The All channels report is already built from one report per channel (`services/analytics.ts`, combined by the pure `combineReports()` in `domain/analytics.ts`). Add `byChannel: { accountId, views }[]` to `analyticsReportSchema`, filled from each channel report's `totals.views` and sorted by views, highest first. A single-channel report gets a one-entry list. Channels left out (in `skipped`) aren't in it, so it always sums to `totals.views`. The report cache is in memory, so the new field needs no migration.
 
 **UI (renderer).** New `components/analytics/ChannelShare.tsx`, placed in `AnalyticsPage` `Report` between the stat tiles and "Views per day", styled like the other cards (`rounded-xl border bg-card`).
+
 - Donut drawn as plain SVG, like `DailyChart` (no chart library). Each slice uses the channel's own `color`, with a small gap between slices. Center: compact total ("105K") and "views".
 - List: dot, channel title, views (whole number), share.
 
