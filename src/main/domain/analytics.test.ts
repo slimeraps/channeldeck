@@ -97,7 +97,8 @@ describe('combineReports (All channels)', () => {
         { date: '2026-11-02', views: 60, minutesWatched: 60, subscribersNet: 2 }
       ],
       lastDataDate: '2026-11-02',
-      topVideos: [video(1, 'a1', 70), video(1, 'a2', 30)]
+      topVideos: [video(1, 'a1', 70), video(1, 'a2', 30)],
+      byChannel: [{ accountId: 1, views: 100 }]
     }
     const b = {
       totals: {
@@ -113,7 +114,8 @@ describe('combineReports (All channels)', () => {
         { date: '2026-11-03', views: 100, minutesWatched: 50, subscribersNet: 2 }
       ],
       lastDataDate: '2026-11-03',
-      topVideos: [video(2, 'b1', 250), video(2, 'b2', 50)]
+      topVideos: [video(2, 'b1', 250), video(2, 'b2', 50)],
+      byChannel: [{ accountId: 2, views: 300 }]
     }
     const all = combineReports([a, b], 3)
     expect(all.totals).toEqual({
@@ -135,6 +137,10 @@ describe('combineReports (All channels)', () => {
       [1, 'a1'],
       [2, 'b2']
     ])
+    expect(all.byChannel).toEqual([
+      { accountId: 2, views: 300 },
+      { accountId: 1, views: 100 }
+    ])
   })
 
   it('is empty and zero with no channels', () => {
@@ -143,5 +149,6 @@ describe('combineReports (All channels)', () => {
     expect(all.totals.averageViewDuration).toBe(0)
     expect(all.daily).toEqual([])
     expect(all.lastDataDate).toBeNull()
+    expect(all.byChannel).toEqual([])
   })
 })

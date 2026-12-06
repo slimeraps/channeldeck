@@ -73,6 +73,8 @@ export const analyticsReportSchema = z.object({
   totals: analyticsTotalsSchema,
   daily: z.array(analyticsDaySchema),
   topVideos: z.array(analyticsVideoSchema),
+  /** Each channel's views in this report, highest first (one entry for a single channel). */
+  byChannel: z.array(z.object({ accountId: z.number().int(), views: z.number() })),
   fetchedAt: z.iso.datetime()
 })
 export type AnalyticsReport = z.infer<typeof analyticsReportSchema>

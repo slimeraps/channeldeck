@@ -81,6 +81,7 @@ Everything runs locally on your Mac (Apple Silicon, recent macOS). It talks to Y
 
 - ✅ Views, watch time, average view duration and subscribers for the last 7, 28 or 90 days, per channel or **All channels** added together
 - ✅ Views per day chart (hover a day for its numbers) and the top 10 videos, marked when ChannelDeck posted them
+- ✅ **Views by channel** (All channels): a donut of how much each channel adds to the total views, with each channel's views and share
 - ✅ Uses the YouTube Analytics API, which has its own quota, so it doesn't use your 10,000 daily units
 - ✅ **Insights** tab: your best and worst Shorts or videos (by views compared with your other uploads of the same age) compared trait by trait. It opens with an **In short** summary in plain sentences, then what the best do differently, split into **things you decide** and **how viewers and YouTube responded**, what each group has in common (habits both groups share are listed apart), and **why some barely got shown** (under 50 views vs. all the rest), each marked Strong or Possible. Traits include posting day and time, length, title shape, game, layout, captions, the Twitch clip behind it (its views, how old it was, who clipped it), **hook retention** (still watching at 3 s for Shorts, 30 s for videos, plus halfway and the end), **swiped away vs. stayed** (Shorts), **traffic sources** (Shorts feed, browse, suggested, search, channel page, outside YouTube) and engagement
 - ✅ **When you post**: a weekday × 3-hour heatmap of how uploads did against a typical one of the same age (blue below, pink above; outlined when a square has fewer than 3), with an **All** row pooling each window over the week, the best windows so far, and dots and a line for each autopost rule's posting windows
@@ -246,6 +247,10 @@ CHANNELDECK_SELF_TEST="$(mktemp -d)" release/mac-arm64/ChannelDeck.app/Contents/
 ## Changelog
 
 Newest first. The website's [changelog page](https://slimeraps.github.io/channeldeck/changelog.html) has a shorter version of each release.
+
+### 2.6.0 (2026-12-05)
+
+- **Views by channel (2026-12-05):** with **All channels** picked, the Analytics overview shows a donut of each channel's share of the total views, in the channel's own color, with a list of each channel's views and share (whole %, "<1%" for a small share). Hover a slice or a row to pick it out. It's hidden when only one channel is in the report, and says "No views in this range" when the total is 0. No extra YouTube calls: the All channels report already reads each channel separately, and now keeps each one's views (`byChannel`).
 
 ### 2.5.0 (2026-12-01)
 
