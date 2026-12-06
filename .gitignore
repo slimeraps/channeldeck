@@ -29,3 +29,7 @@ client_secret*.json
 
 # Tool caches
 .eslintcache
+
+# Model advisor: real analytics must never be committed
+model-exports/
+tools/model/data/
