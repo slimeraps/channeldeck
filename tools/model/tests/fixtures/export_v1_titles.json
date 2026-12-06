@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-06T12:00:00Z",
+  "channel": {
+    "channelKey": "fffff83a9897a542",
+    "zone": "America/New_York",
+    "titlesIncluded": true
+  },
+  "rows": [
+    {
+      "rowKey": "c8f5f6badeee6503",
+      "features": {
+        "format": "shorts",
+        "weekday": 4,
+        "hour": 22,
+        "block": 7,
+        "durationSec": 38.0,
+        "tagCount": 8,
+        "game": null,
+        "layout": "split",
+        "captions": false,
+        "inSeries": false,
+        "source": "channeldeck",
+        "clipViews": null,
+        "clipAgeDays": null
+      },
+      "targets": {
+        "score": 0.7927557274855616,
+        "viewsPerDay": 158.55114549711232,
+        "views": 39346,
+        "likes": 15,
+        "comments": 1,
+        "averageViewPercentage": 37.68,
+        "ageDays": 248.164
+      },
+      "titleData": {
+        "title": "Synthetic clip 0",
+        "shape": {
+          "length": 16,
+          "hasNumber": true,
+          "hasEmoji": false,
+          "isQuestion": false,
+          "hasCapsWord": false,
+          "hasHashtag": false
+        }
+      }
+    },
+    {
+      "rowKey": "3099e1f8ae8f62ec",
+      "features": {
+        "format": "videos",
+        "weekday": 2,
+        "hour": 5,
+        "block": 1,
+        "durationSec": 639.0,
+        "tagCount": 0,
+        "game": "Fortnite",
+        "layout": null,
+        "captions": null,
+        "inSeries": false,
+        "source": "channeldeck",
+        "clipViews": 1165.0,
+        "clipAgeDays": 2.84
+      },
+      "targets": {
+        "score": 0.9082121246088832,
+        "viewsPerDay": 181.64242492177664,
+        "views": 69950,
+        "likes": 18,
+        "comments": 1,
+        "averageViewPercentage": 39.04,
+        "ageDays": 385.1
+      },
+      "titleData": {
+        "title": "Synthetic clip 1",
+        "shape": {
+          "length": 16,
+          "hasNumber": true,
+          "hasEmoji": false,
+          "isQuestion": false,
+          "hasCapsWord": false,
+          "hasHashtag": false
+        }
+      }
+    },
+    {
+      "rowKey": "b1854de4638ac1da",
+      "features": {
+        "format": "shorts",
+        "weekday": 2,
+        "hour": 8,
+        "block": 2,
+        "durationSec": 20.0,
+        "tagCount": 10,
+        "game": "Just Chatting",
+        "layout": "crop",
+        "captions": true,
+        "inSeries": true,
+        "source": "channeldeck",
+        "clipViews": 1445.0,
+        "clipAgeDays": 7.91
+      },
+      "targets": {
+        "score": 1.7873962684028164,
+        "viewsPerDay": 357.47925368056326,
+        "views": 88586,
+        "likes": 35,
+        "comments": 3,
+        "averageViewPercentage": 45.81,
+        "ageDays": 247.808
+      },
+      "titleData": {
+        "title": "Synthetic clip 2",
+        "shape": {
+          "length": 16,
+          "hasNumber": true,
+          "hasEmoji": false,
+          "isQuestion": false,
+          "hasCapsWord": false,
+          "hasHashtag": false
+        }
+      }
+    },
+    {
+      "rowKey": "a40d799b3174f7da",
+      "features": {
+        "format": "shorts",
+        "weekday": 1,
+        "hour": 5,
+        "block": 1,
+        "durationSec": 59.0,
+        "tagCount": 4,
+        "game": null,
+        "layout": "crop",
+        "captions": true,
+        "inSeries": false,
+        "source": "outside",
+        "clipViews": null,
+        "clipAgeDays": null
+      },
+      "targets": {
+        "score": 0.8493264676167164,
+        "viewsPerDay": 169.86529352334327,
+        "views": 43827,
+        "likes": 16,
+        "comments": 1,
+        "averageViewPercentage": 38.37,
+        "ageDays": 258.013
+      },
+      "titleData": {
+        "title": "Synthetic clip 3",
+        "shape": {
+          "length": 16,
+          "hasNumber": true,
+          "hasEmoji": false,
+          "isQuestion": false,
+          "hasCapsWord": false,
+          "hasHashtag": false
+        }
+      }
+    },
+    {
+      "rowKey": "cfbbdacb62c6f99c",
+      "features": {
+        "format": "shorts",
+        "weekday": 1,
+        "hour": 12,
+        "block": 4,
+        "durationSec": 54.0,
+        "tagCount": 4,
+        "game": "Minecraft",
+        "layout": "split",
+        "captions": false,
+        "inSeries": false,
+        "source": "channeldeck",
+        "clipViews": 811.0,
+        "clipAgeDays": 6.69
+      },
+      "targets": {
+        "score": 0.8340961836101183,
+        "viewsPerDay": 166.81923672202365,
+        "views": 21804,
+        "likes": 16,
+        "comments": 1,
+        "averageViewPercentage": 38.19,
+        "ageDays": 130.709
+      },
+      "titleData": {
+        "title": "Synthetic clip 4",
+        "shape": {
+          "length": 16,
+          "hasNumber": true,
+          "hasEmoji": false,
+          "isQuestion": false,
+          "hasCapsWord": false,
+          "hasHashtag": false
+        }
+      }
+    },
+    {
+      "rowKey": "574c9bfa250d2de3",
+      "features": {
+        "format": "shorts",
+        "weekday": 7,
+        "hour": 5,
+        "block": 1,
+        "durationSec": 41.0,
+        "tagCount": 7,
+        "game": "Fortnite",
+        "layout": "split",
+        "captions": true,
+        "inSeries": true,
+        "source": "autopost",
+        "clipViews": 852.0,
+        "clipAgeDays": 1.75
+      },
+      "targets": {
+        "score": 3.0821999961702145,
+        "viewsPerDay": 616.439999234043,
+        "views": 215654,
+        "likes": 61,
+        "comments": 6,
+        "averageViewPercentage": 51.26,
+        "ageDays": 349.839
+      },
+      "titleData": {
+        "title": "Synthetic clip 5",
+        "shape": {
+          "length": 16,
+          "hasNumber": true,
+          "hasEmoji": false,
+          "isQuestion": false,
+          "hasCapsWord": false,
+          "hasHashtag": false
+        }
+      }
+    }
+  ]
+}

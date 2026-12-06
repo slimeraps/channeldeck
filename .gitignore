@@ -33,3 +33,9 @@ client_secret*.json
 # Model advisor: real analytics must never be committed
 model-exports/
 tools/model/data/
+
+# Python tooling (tools/model)
+tools/model/.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
