@@ -140,6 +140,7 @@ export function createAnalyticsService(deps: AnalyticsDeps) {
     const titles = await titlesFor(accountId, ids)
     const postIds = postIdsFor(accountId)
 
+    const totals = toTotals(tableRows(totalsTable)[0])
     const report: AnalyticsReport = {
       accountId,
       channelCount: 1,
@@ -147,7 +148,7 @@ export function createAnalyticsService(deps: AnalyticsDeps) {
       startDate,
       endDate,
       lastDataDate,
-      totals: toTotals(tableRows(totalsTable)[0]),
+      totals,
       daily,
       topVideos: topRows.map((r) => {
         const videoId = r['video'] as string
@@ -163,6 +164,7 @@ export function createAnalyticsService(deps: AnalyticsDeps) {
           subscribersGained: num(r, 'subscribersGained')
         }
       }),
+      byChannel: [{ accountId, views: totals.views }],
       fetchedAt: now.toISOString()
     }
     cache.set(key, { at: now.getTime(), report })

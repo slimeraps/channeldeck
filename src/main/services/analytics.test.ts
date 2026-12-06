@@ -173,6 +173,8 @@ describe('All channels', () => {
       [one.id, one.id, two.id, two.id].sort()
     )
     expect(report.topVideos[0]?.views).toBe(900)
+    expect(report.byChannel.map((c) => c.accountId).sort()).toEqual([one.id, two.id].sort())
+    expect(report.byChannel.reduce((sum, c) => sum + c.views, 0)).toBe(report.totals.views)
   })
 
   it('leaves out a channel that fails and says why', async () => {
@@ -183,6 +185,7 @@ describe('All channels', () => {
     expect(report.channelCount).toBe(1)
     expect(report.totals.views).toBe(1500)
     expect(report.topVideos.every((v) => v.accountId === ok.id)).toBe(true)
+    expect(report.byChannel).toEqual([{ accountId: ok.id, views: 1500 }])
     expect(report.skipped).toEqual([
       {
         accountId: broken.id,

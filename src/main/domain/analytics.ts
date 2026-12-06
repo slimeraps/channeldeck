@@ -95,7 +95,7 @@ export function toDaily(
 /**
  * Adds several channels' reports into one ("All channels"). Counts add up; the average view
  * duration is weighted by views (total watch time ÷ total views); days are summed by date;
- * top videos are merged and re-ranked by views.
+ * top videos are merged and re-ranked by views; each channel's views are listed, highest first.
  */
 export function combineReports(
   reports: readonly AnalyticsReportCore[],
@@ -141,10 +141,12 @@ export function combineReports(
     .sort((a, b) => b.views - a.views)
     .slice(0, topCount)
 
-  return { totals, daily, lastDataDate, topVideos }
+  const byChannel = reports.flatMap((r) => r.byChannel).sort((a, b) => b.views - a.views)
+
+  return { totals, daily, lastDataDate, topVideos, byChannel }
 }
 
 export type AnalyticsReportCore = Pick<
   AnalyticsReport,
-  'totals' | 'daily' | 'lastDataDate' | 'topVideos'
+  'totals' | 'daily' | 'lastDataDate' | 'topVideos' | 'byChannel'
 >
