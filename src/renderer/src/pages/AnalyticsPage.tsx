@@ -9,6 +9,7 @@ import {
   type AnalyticsTarget
 } from '@shared/schemas/analytics'
 import type { AccountView } from '@shared/schemas/account'
+import { ChannelShare } from '@renderer/components/analytics/ChannelShare'
 import { InsightsView } from '@renderer/components/analytics/InsightsView'
 import { EmptyState } from '@renderer/components/EmptyState'
 import { Alert, AlertDescription } from '@renderer/components/ui/alert'
@@ -194,6 +195,8 @@ function Report({
           sub={`${whole.format(t.subscribersGained)} gained · ${whole.format(t.subscribersLost)} lost`}
         />
       </div>
+
+      <ChannelShare report={report} channels={channels} />
 
       <section className="rounded-xl border bg-card p-4">
         <div className="mb-2 flex items-baseline justify-between">
